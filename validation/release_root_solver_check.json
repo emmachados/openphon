@@ -919,17 +919,17 @@
     }
   ],
   "passed": true,
-  "generated_at_utc": "2026-10-26T16:44:21.344066+00:00",
+  "generated_at_utc": "2026-12-23T09:10:32.728841+00:00",
   "purpose": "Numerical acceptance on fixed polynomials, not speech or formant-identity accuracy",
   "limitations": "Coefficient rounding changes clustered roots; backward error does not bound forward error. Wider low-frequency and repeated-pair cases are descriptive controls, not acceptance targets.",
   "resonance_construction": "Conjugate pairs at sample rate 11000 Hz, radius exp(-pi*bandwidth/11000). Real polynomial coefficients are multiplied in f64; intended roots are retained separately.",
   "source_sha256": {
     "baseline": "d17a9f543f3314f0af65fb42c75f38785985bbf5d417fa7b7f93536c2cdb3229",
-    "candidate": "9623adfcd910cb52c4fa93b176be433b6cbae2f4e5f0daf119acf54449cbeef4",
+    "candidate": "25efe1bdc93f23474ece0ed8d1afc4f7e0a01585371960b0a7aa4bf8be94e6cf",
     "baseline_root_source": "d17a9f543f3314f0af65fb42c75f38785985bbf5d417fa7b7f93536c2cdb3229",
     "baseline_original_full_source": "e72a7a760848e7198e43cb0e2b3da2c908585e107821c001f3ec5b277c01d724",
     "driver": "c5a9784c57e41abf6f9327769a9db52f07b1439a6a19c4cd66dece4e08935954",
-    "script": "7584933af8ba62a7e617bb158ca02d86441aaef7433dc75f7b69da782681087a",
+    "script": "d93c3a2ba6c23fb42acd481236bdf4f595b790e921d94413a8c10d093fe4b8b7",
     "rustfft_rlib": "6db21f7fad423dfc6bd6bed67fa19cedeed62accdc9c9d03f48dc15bb2ad0409"
   },
   "baseline_source_kind": "embedded_frozen_root_function",
@@ -938,13 +938,12 @@
     "rustc",
     "--edition=2021",
     "-O",
-    "/var/folders/7w/11b1bt3x5pl3pndj0sdw5fh00000gn/T/openphon-root-proof-mnd50fg1/main.rs",
+    "WORK/main.rs",
     "--extern",
-    "rustfft=/Users/emma/Projects/openphon-release/core/target/release/deps/librustfft-c357a3016041f804.rlib",
-    "-L",
-    "dependency=/Users/emma/Projects/openphon-release/core/target/release/deps",
+    "rustfft=./core/target/release/deps/librustfft-c357a3016041f804.rlib",
+    "-Ldependency=./core/target/release",
+    "-Ldependency=./core/target/release/deps",
     "-o",
-    "/var/folders/7w/11b1bt3x5pl3pndj0sdw5fh00000gn/T/openphon-root-proof-mnd50fg1/root-proof"
-  ],
-  "artifact_directory": "/var/folders/7w/11b1bt3x5pl3pndj0sdw5fh00000gn/T/openphon-root-proof-mnd50fg1"
+    "WORK/root-proof"
+  ]
 }

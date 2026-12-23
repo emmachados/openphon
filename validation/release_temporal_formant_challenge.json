@@ -5,7 +5,7 @@
     "designed_after_first_screen": true,
     "first_screen_generated_at_utc": "2026-10-14T08:24:11.376316+00:00",
     "first_screen_report": "validation/release_temporal_formant_check.json",
-    "first_screen_sha256": "ef4488ef0b0cfa6a76a663ee7764dd30db9bacc19cd754710f729e570cb606e2",
+    "first_screen_sha256": "30a3345b5e79699f655057fcba36f7dc99e73b17c85996d20607f321ebb6f9e5",
     "first_screen_passed": true,
     "reason": "The first grid has F3=2600 Hz and glides F3=2500..2900 Hz, near the fixed 2750 Hz prior. Its ablation had identical aggregate scores. Broader known resonances are an additional check.",
     "status": "Post-screen diagnostic extension using existing fixtures, not an independent preregistered holdout.",
@@ -110,7 +110,7 @@
   "environment": {
     "python": "3.12.13",
     "numpy": "2.5.3",
-    "platform": "macOS-26.5.1-arm64-arm-64bit"
+    "platform": "Darwin arm64"
   },
   "scoring": {
     "labels": [

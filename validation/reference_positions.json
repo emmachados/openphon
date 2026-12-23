@@ -1,0 +1,392 @@
+{
+ "generated_at_utc": "2026-12-23T09:10:33.035975+00:00",
+ "source_sha256": {
+  "validation/pitch_corpora.py": "08a58ab7857043d4ce1a41f1c1cc912c9778e41b53fec94a77178977335ab7d8",
+  "validation/gridalign.py": "8afdfa7638602c4501a1fdf2a98b39eaf3a627a7d91a64b97a569d206a8e139a",
+  "validation/period_doubling.py": "52879e4a83c06c199b2594232d2af883e8f3f76338d82c4ef89e945caa0fe51b",
+  "validation/reference_position.py": "90e9be22e4fc1df3e7943f18d3388f43483cc0e0e5f6794b4cff2a92dd723eaf"
+ },
+ "binary_sha256": {},
+ "reference": {
+  "parselmouth": "0.4.7",
+  "praat": "6.1.38"
+ },
+ "environment": {
+  "python": "3.14.7",
+  "numpy": "2.5.3",
+  "platform": "Darwin arm64",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)"
+ },
+ "builds": {},
+ "rule": "position = lag used + delay, ms added to the documented frame time; see reference_position.py",
+ "corpora": {
+  "keele": {
+   "f1": {
+    "sex": "female",
+    "recordings": 1,
+    "units": 7,
+    "lag_ms": -4.712716402147682,
+    "lag_error_ms": 1.3308705347907261,
+    "delay_ms": 0.8079176205798435,
+    "median_period_ms": 5.1875813685349215,
+    "reference_frames_short": 0,
+    "lag_used_ms": -5.554815425472325,
+    "position_ms": -4.746897804892482
+   },
+   "f2": {
+    "sex": "female",
+    "recordings": 1,
+    "units": 7,
+    "lag_ms": -5.354654354981144,
+    "lag_error_ms": 0.21435298031916175,
+    "delay_ms": 0.7859930487857153,
+    "median_period_ms": 4.386973661759441,
+    "reference_frames_short": 0,
+    "lag_used_ms": -5.554815425472325,
+    "position_ms": -4.76882237668661
+   },
+   "f3": {
+    "sex": "female",
+    "recordings": 1,
+    "units": 7,
+    "lag_ms": -6.38308525611203,
+    "lag_error_ms": 0.4777213189383534,
+    "delay_ms": 0.89843763529829,
+    "median_period_ms": 5.218894957831788,
+    "reference_frames_short": 0,
+    "lag_used_ms": -5.554815425472325,
+    "position_ms": -4.6563777901740355
+   },
+   "f4": {
+    "sex": "female",
+    "recordings": 1,
+    "units": 7,
+    "lag_ms": -5.875667288421524,
+    "lag_error_ms": 0.45243564513422974,
+    "delay_ms": 0.9581077352520937,
+    "median_period_ms": 4.265027926659837,
+    "reference_frames_short": 0,
+    "lag_used_ms": -5.554815425472325,
+    "position_ms": -4.5967076902202315
+   },
+   "f5": {
+    "sex": "female",
+    "recordings": 1,
+    "units": 8,
+    "lag_ms": -5.502405079776781,
+    "lag_error_ms": 0.3789459661046084,
+    "delay_ms": 0.7084422076976151,
+    "median_period_ms": 4.392373314084708,
+    "reference_frames_short": 0,
+    "lag_used_ms": -5.554815425472325,
+    "position_ms": -4.84637321777471
+   },
+   "m1": {
+    "sex": "male",
+    "recordings": 1,
+    "units": 8,
+    "lag_ms": 2.19959485991801,
+    "lag_error_ms": 0.32400496496743514,
+    "delay_ms": 1.0139015799543913,
+    "median_period_ms": 9.87759946285749,
+    "reference_frames_short": 1,
+    "lag_used_ms": 2.19959485991801,
+    "position_ms": 3.2134964398724013
+   },
+   "m2": {
+    "sex": "male",
+    "recordings": 1,
+    "units": 7,
+    "lag_ms": -6.541672637292746,
+    "lag_error_ms": 0.46160598396926944,
+    "delay_ms": 0.8784583750004067,
+    "median_period_ms": 7.427305067153611,
+    "reference_frames_short": 0,
+    "lag_used_ms": -6.684473885380259,
+    "position_ms": -5.8060155103798525
+   },
+   "m3": {
+    "sex": "male",
+    "recordings": 1,
+    "units": 6,
+    "lag_ms": -6.659970994842405,
+    "lag_error_ms": 0.24865703995000726,
+    "delay_ms": 1.2111108623811775,
+    "median_period_ms": 7.449040406751095,
+    "reference_frames_short": 0,
+    "lag_used_ms": -6.684473885380259,
+    "position_ms": -5.473363022999082
+   },
+   "m4": {
+    "sex": "male",
+    "recordings": 1,
+    "units": 7,
+    "lag_ms": -6.527997639563083,
+    "lag_error_ms": 0.5530452985656563,
+    "delay_ms": 1.5809489789717042,
+    "median_period_ms": 10.575956803313247,
+    "reference_frames_short": 0,
+    "lag_used_ms": -6.684473885380259,
+    "position_ms": -5.1035249064085555
+   },
+   "m5": {
+    "sex": "male",
+    "recordings": 1,
+    "units": 8,
+    "lag_ms": -7.028060363679294,
+    "lag_error_ms": 0.466611703078193,
+    "delay_ms": 1.526501507482372,
+    "median_period_ms": 9.416242985596845,
+    "reference_frames_short": 0,
+    "lag_used_ms": -6.684473885380259,
+    "position_ms": -5.157972377897887
+   }
+  },
+  "fda": {
+   "rl": {
+    "sex": "male",
+    "recordings": 50,
+    "units": 50,
+    "lag_ms": -0.43231944632217706,
+    "lag_error_ms": 0.023490044681302242,
+    "delay_ms": 1.4067006318088406,
+    "median_period_ms": 8.195610626199112,
+    "lag_used_ms": -0.43231944632217706,
+    "position_ms": 0.9743811854866635
+   },
+   "sb": {
+    "sex": "female",
+    "recordings": 50,
+    "units": 50,
+    "lag_ms": -0.4952427111023257,
+    "lag_error_ms": 0.0651133693205572,
+    "delay_ms": 0.7748563890495433,
+    "median_period_ms": 3.917622931128184,
+    "lag_used_ms": -0.4952427111023257,
+    "position_ms": 0.27961367794721764
+   }
+  },
+  "ptdb": {
+   "F01": {
+    "sex": "female",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 1.935178348953947,
+    "lag_error_ms": 0.3088365412369226,
+    "delay_ms": 0.7919068009789172,
+    "median_period_ms": 5.144288664384433,
+    "lag_used_ms": 1.935178348953947,
+    "position_ms": 2.727085149932864
+   },
+   "F02": {
+    "sex": "female",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 1.6228629739259472,
+    "lag_error_ms": 0.3884278189487813,
+    "delay_ms": 0.8369619211642514,
+    "median_period_ms": 4.6495459918816096,
+    "lag_used_ms": 1.6228629739259472,
+    "position_ms": 2.4598248950901986
+   },
+   "F03": {
+    "sex": "female",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 1.654730072108292,
+    "lag_error_ms": 0.16204533442636024,
+    "delay_ms": 0.665852094838458,
+    "median_period_ms": 5.052954894871675,
+    "lag_used_ms": 1.654730072108292,
+    "position_ms": 2.32058216694675
+   },
+   "F04": {
+    "sex": "female",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 2.2308140014243865,
+    "lag_error_ms": 0.2741915363684481,
+    "delay_ms": 0.8392143467589767,
+    "median_period_ms": 5.371464808648696,
+    "lag_used_ms": 2.2308140014243865,
+    "position_ms": 3.0700283481833632
+   },
+   "F05": {
+    "sex": "female",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 2.3164902947731756,
+    "lag_error_ms": 0.1755923599370221,
+    "delay_ms": 1.0545060971901001,
+    "median_period_ms": 5.188178038474156,
+    "lag_used_ms": 2.3164902947731756,
+    "position_ms": 3.370996391963276
+   },
+   "F06": {
+    "sex": "female",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 2.2516401782948736,
+    "lag_error_ms": 0.23489482505433162,
+    "delay_ms": 0.9503272064591357,
+    "median_period_ms": 5.085974899200707,
+    "lag_used_ms": 2.2516401782948736,
+    "position_ms": 3.2019673847540093
+   },
+   "F07": {
+    "sex": "female",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 1.4151400235637035,
+    "lag_error_ms": 0.18699529284900665,
+    "delay_ms": 0.5788024924591493,
+    "median_period_ms": 5.162759514738102,
+    "lag_used_ms": 1.4151400235637035,
+    "position_ms": 1.9939425160228528
+   },
+   "F08": {
+    "sex": "female",
+    "recordings": 40,
+    "units": 38,
+    "lag_ms": 1.8697025067409314,
+    "lag_error_ms": 0.1806127648335483,
+    "delay_ms": 0.7230244665101891,
+    "median_period_ms": 4.957309090154238,
+    "lag_used_ms": 1.8697025067409314,
+    "position_ms": 2.5927269732511204
+   },
+   "F09": {
+    "sex": "female",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 1.7924573090661353,
+    "lag_error_ms": 0.27429258459219913,
+    "delay_ms": 0.8113527870711497,
+    "median_period_ms": 4.6149544610352145,
+    "lag_used_ms": 1.7924573090661353,
+    "position_ms": 2.603810096137285
+   },
+   "F10": {
+    "sex": "female",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 2.264507197085977,
+    "lag_error_ms": 0.7251461821152082,
+    "delay_ms": 0.814013501692862,
+    "median_period_ms": 5.919068557857177,
+    "lag_used_ms": 2.264507197085977,
+    "position_ms": 3.078520698778839
+   },
+   "M01": {
+    "sex": "male",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 3.32595640215816,
+    "lag_error_ms": 0.2708584286700767,
+    "delay_ms": 1.1074212492811766,
+    "median_period_ms": 8.507090880866652,
+    "lag_used_ms": 3.32595640215816,
+    "position_ms": 4.433377651439336
+   },
+   "M02": {
+    "sex": "male",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 3.370447225459245,
+    "lag_error_ms": 0.2275997873452601,
+    "delay_ms": 1.0286116623160162,
+    "median_period_ms": 10.357070963274762,
+    "lag_used_ms": 3.370447225459245,
+    "position_ms": 4.399058887775261
+   },
+   "M03": {
+    "sex": "male",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 5.770409772095226,
+    "lag_error_ms": 0.26878937428731764,
+    "delay_ms": 1.341010802029796,
+    "median_period_ms": 11.517726617016333,
+    "lag_used_ms": 5.770409772095226,
+    "position_ms": 7.111420574125022
+   },
+   "M04": {
+    "sex": "male",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 3.560651866846164,
+    "lag_error_ms": 0.285800942027302,
+    "delay_ms": 1.2512046253322346,
+    "median_period_ms": 9.333226878320389,
+    "lag_used_ms": 3.560651866846164,
+    "position_ms": 4.811856492178399
+   },
+   "M05": {
+    "sex": "male",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 3.358617521471368,
+    "lag_error_ms": 0.14353712059314233,
+    "delay_ms": 1.3681720759107634,
+    "median_period_ms": 7.549201456961363,
+    "lag_used_ms": 3.358617521471368,
+    "position_ms": 4.7267895973821314
+   },
+   "M06": {
+    "sex": "male",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 3.021165204586195,
+    "lag_error_ms": 0.3131734584421757,
+    "delay_ms": 1.9107277949846744,
+    "median_period_ms": 8.581298378014246,
+    "lag_used_ms": 3.021165204586195,
+    "position_ms": 4.931892999570869
+   },
+   "M07": {
+    "sex": "male",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 2.5943401460527706,
+    "lag_error_ms": 0.1399754074906488,
+    "delay_ms": 1.2372637761263732,
+    "median_period_ms": 7.07741224046643,
+    "lag_used_ms": 2.5943401460527706,
+    "position_ms": 3.831603922179144
+   },
+   "M08": {
+    "sex": "male",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 4.091009024930776,
+    "lag_error_ms": 0.3164620526829096,
+    "delay_ms": 0.8445833037847308,
+    "median_period_ms": 10.708198217598941,
+    "lag_used_ms": 4.091009024930776,
+    "position_ms": 4.935592328715507
+   },
+   "M09": {
+    "sex": "male",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 3.8303037484423856,
+    "lag_error_ms": 0.20877917147865344,
+    "delay_ms": 1.3558759070050856,
+    "median_period_ms": 9.067297655812823,
+    "lag_used_ms": 3.8303037484423856,
+    "position_ms": 5.1861796554474715
+   },
+   "M10": {
+    "sex": "male",
+    "recordings": 40,
+    "units": 40,
+    "lag_ms": 4.2140184552627575,
+    "lag_error_ms": 0.1935259708339011,
+    "delay_ms": 1.2637415410944126,
+    "median_period_ms": 9.385516932669757,
+    "lag_used_ms": 4.2140184552627575,
+    "position_ms": 5.47775999635717
+   }
+  }
+ }
+}

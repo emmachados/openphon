@@ -1,9 +1,9 @@
-"""Regenerate release track evidence without reading the private speech tier.
+"""Score the tracks for a release: synthetic signals and public recordings.
 
-Requires the preserved public WAVs downloaded by fetch_public.py.
-Verifies their hashes and speaker partition, synthesizes fresh test signals,
-and generates new Praat references in a temporary directory. Raw-track gates retain their thresholds and enforcement. Parallel shipped
-formant results report labelled error and missingness without changing those gates.
+Verifies the WAVs that fetch_public.py downloaded and the speaker partition,
+synthesizes the test signals and computes Praat's references in a temporary
+directory. The gates read the unfiltered formant track; the track with the
+400 Hz bandwidth filter is reported beside it.
 """
 
 import argparse
@@ -31,7 +31,7 @@ REPORT_ONLY = []
 
 
 def json_safe(value):
-    """Represent undefined diagnostics as JSON null, never non-standard NaN."""
+    """Undefined values as JSON null."""
     if isinstance(value, float) and not math.isfinite(value):
         return None
     if isinstance(value, dict):
@@ -70,8 +70,12 @@ def main():
     parser.add_argument("--public-directory", type=Path, default=HERE / "wavs/public")
     parser.add_argument("--split", choices=("calib", "eval"), default="eval",
                         help="Score calibration while developing a candidate; evaluation is the release default")
+    parser.add_argument("--tracks-csv", type=Path,
+                        help="Score this tracks_csv build, for example an older release's, instead of the current core")
     args = parser.parse_args()
     output = args.out.resolve()
+    if args.tracks_csv and output == (HERE / "release_report.json").resolve():
+        parser.error("--tracks-csv needs its own --out; release_report.json is for the current core")
     output.parent.mkdir(parents=True, exist_ok=True)
     if parselmouth.__version__ != "0.4.7" or parselmouth.PRAAT_VERSION != "6.1.38":
         raise RuntimeError("Release references require praat-parselmouth 0.4.7 / Praat 6.1.38")
@@ -86,8 +90,7 @@ def main():
         synthesize.OUT = wavs
         synthesize.main()
         (wavs / "public").mkdir()
-        # Copy only manifest-listed recordings. Extra local files cannot enter
-        # a release score, and the participant corpus is never traversed.
+        # Only the recordings of the manifest enter the score.
         shutil.copy2(public / "manifest.csv", wavs / "public/manifest.csv")
         for row in rows:
             if split.half_for(row["stem"], assignment) != args.split:
@@ -103,6 +106,7 @@ def main():
         status = compare.main([
             "--split", args.split, "--json", str(raw_report),
             *(["--report-only", *REPORT_ONLY] if REPORT_ONLY else []),
+            *(["--tracks-csv", str(args.tracks_csv.resolve())] if args.tracks_csv else []),
         ])
         report = json.loads(raw_report.read_text())
         expected_public = sum(
@@ -120,14 +124,20 @@ def main():
             relation = ">" if metric == "voicing_agreement_pct" else "<"
             checks.append({
                 "tier": tier, "metric": metric, "value": value,
+                "formant_track": "unfiltered" if metric[:2] in ("f1", "f2", "f3") else None,
                 "relation": relation, "threshold": threshold,
                 "passed": value > threshold if relation == ">" else value < threshold,
                 "enforced_in_ci": f"{tier}:{metric}" not in REPORT_ONLY,
             })
     root = HERE.parent
-    sources = sorted((root / "core/src").glob("*.rs")) + [
+    # Figures of another build do not depend on this tree's core.
+    core = [] if args.tracks_csv else sorted((root / "core/src").glob("*.rs")) + [
         root / "core/Cargo.toml", root / "core/Cargo.lock",
         root / "core/examples/tracks_csv.rs",
+    ]
+    if args.tracks_csv:
+        report["tracks_csv_sha256"] = sha256(args.tracks_csv)
+    sources = core + [
         *[HERE / name for name in (
             "compare.py", "gridalign.py", "generate_references.py",
             "synthesize.py", "split.py", "release_check.py", "audio_identity.py", "sample_public.py",
@@ -143,7 +153,7 @@ def main():
         "report_only": REPORT_ONLY,
         "reference": {"parselmouth": parselmouth.__version__, "praat": parselmouth.PRAAT_VERSION},
         "environment": {"python": platform.python_version(), "numpy": np.__version__,
-                        "platform": platform.platform(),
+                        "platform": f"{platform.system()} {platform.machine()}",
                         "rustc": subprocess.check_output(["rustc", "--version"], text=True).strip()},
         "source_sha256": {str(path.relative_to(root)): sha256(path) for path in sources},
         "manifest_sha256": sha256(public / "manifest.csv"),

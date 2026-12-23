@@ -2044,7 +2044,7 @@
   "environment": {
     "python": "3.14.7",
     "numpy": "2.5.3",
-    "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O"
+    "platform": "Darwin arm64"
   },
   "aggregates": {
     "abrupt_stress": {
