@@ -1,0 +1,5 @@
+Formants are no longer filtered by bandwidth, so they change in recordings you already have. You can turn the filter on in Analysis settings. F0, HNR, jitter and shimmer also change.
+
+Recording continues with the screen off. Interrupted recordings and unsaved annotations are recovered.
+
+New: Spanish interface, tools in four tabs, a search field in the library and an input level meter. Exports can be saved to the device.

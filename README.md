@@ -1,45 +1,46 @@
 # openphon
 
-openphon is an open-source application for phonetic analysis on Android and
-iOS. It records or imports WAV audio and displays waveforms, spectrograms,
-pitch, intensity and formants. Recordings can be annotated with interval
-and point tiers, saved as Praat TextGrids, and exported with measurements
-in CSV format. Audio processing runs on the device.
+openphon is an open-source phonetics app for Android and iOS. It records or
+imports WAV audio, shows the waveform and the spectrogram, measures F0,
+intensity and formants, and stores annotations as Praat TextGrids.
+Measurements are exported as CSV files. The analysis runs on the device, and
+the interface is in English and Spanish.
 
 ## Installation
 
-Download the APK from the [latest Android prerelease](https://github.com/emmachados/openphon/releases/tag/v0.1.0-rc.5).
-Version 0.1.0 is a release candidate intended for testing. The accompanying
-AAB is for Google Play distribution, not direct installation. An iOS
-package is not yet available; iOS builds require Xcode and local signing.
+Download the APK of the [Android
+prerelease](https://github.com/emmachados/openphon/releases/tag/v0.1.0-rc.6),
+which needs Android 7.0 or later. The AAB file is for Google Play and cannot
+be installed directly. There is no iOS package yet: iOS builds need Xcode and
+local signing. openphon can also be built for Windows, but that version is
+untested.
 
-See the [release notes](CHANGELOG.md) for changes and the
-[release status](docs/RELEASE.md) for test coverage and outstanding checks.
+Version 0.1.0-rc.6 is a release candidate for testing. The
+[changelog](CHANGELOG.md) lists its changes. The release record gives [its
+tests](docs/RELEASE.md#versions) and [what has not been
+checked](docs/RELEASE.md#not-checked).
 
 ## Using openphon
 
-Record audio or import a WAV file, then select it in the library to open
-the analysis view. Waveforms, spectrograms and analysis tracks share a
-cursor and playback controls. Analysis settings are stored per recording.
-The annotation menu provides TextGrid editing and measurement export.
-The [user guide](docs/GUIDE.md) covers recording settings, supported WAV
-formats, annotation and export.
+1. Tap Record, or import WAV files with Import audio, and open the recording
+   from the library.
+2. In View > Settings, choose the pitch range and the formant ceiling for the
+   speaker.
+3. Correct F0 errors in the F0 tab.
+4. Create or import a TextGrid in the Annotate tab, and label its intervals.
+5. In the Measure tab, open the voice report or export the measurements. The
+   CSV comes with a JSON file that records the settings, the version and a
+   checksum of the audio. Exported files can be saved to the device or
+   shared.
 
-Builds from `main` export CSV measurements and JSON metadata with analysis
-parameters, software version and source-file checksums. Missing measurements
-are blank CSV cells; interval summaries report contributing-frame counts.
-Library measurement export uses a selected tier name and each recording's
-saved settings, and reports recordings excluded from the export.
+A TextGrid created in the app has one interval tier. Imported TextGrids keep
+all their interval and point tiers. The [user guide](docs/GUIDE.md) explains
+each step, the supported WAV formats and the limits of the measurements.
 
-The library is stored locally and excluded from automatic system backups.
-In builds from `main`, **Back up library…** creates a versioned ZIP containing
-WAVs, TextGrids, pitch corrections and analysis settings. Creation validates
-the copied contents and metadata before finalizing the archive. Restore
-verifies checksums and file contents before adding recordings, and preserves
-the existing library. Failed backup writes preserve an earlier destination.
-Back up the library before removing the app or changing devices. Files
-exported to another app or storage provider follow that provider's settings.
-See the [privacy statement](docs/PRIVACY.md).
+The library is stored only on the device, and system backups leave it out.
+Before you remove the app or change device, use Back up library…, which
+creates a ZIP that openphon can restore. See the [privacy
+statement](docs/PRIVACY.md).
 
 ## Development
 
@@ -71,33 +72,15 @@ analysis core.
 
 ## Validation
 
-The analysis is compared with Praat 6.1.38 using synthesized signals and a
-public speech corpus. The [validation report](docs/VALIDATION.md) describes
-the data, parameters and error distributions, with
-[machine-readable results](validation/release_report.json) and
-[reproduction instructions](validation/README.md).
-
-Public-speech voicing agreement is 95.07% against a target of more than
-90%, and CI enforces the existing raw-track numerical targets. The
-default filtered formant output is evaluated separately, with explicit
-error distributions and missing-value counts; several comparisons with
-Praat's raw candidates exceed those targets. The comparisons measure
-agreement at the tested settings, not accuracy for every recording or
-parameter choice. Where the pitch tracker errs, F0 can be corrected by
-hand; see the [user guide](docs/GUIDE.md#correcting-pitch).
-
-Current source records formant algorithm revision 4. Its resampling preserves
-constant regions, removing the reproduced silent-gap artefacts without an
-amplitude threshold. All 82 numerical invariant checks pass; calibration and
-evaluation scores remain unchanged. Known-resonance tests still identify
-formant-selection errors, and the unsuccessful experimental temporal selector
-is disabled. The [validation report](docs/VALIDATION.md) retains those results.
-
-The corrected source passed 184 Flutter tests and ten targeted native tests
-on each Android and iOS simulator. Those native checks include backup/restore
-and measurement exports; the operating system's share and document-provider
-interfaces remain outside their coverage. See the
-[release verification record](docs/RELEASE.md#unreleased-source-verification).
+openphon is compared with Praat 6.1.38 on synthesized signals and on 192
+public recordings of Spanish speech, where both agree on voicing in 95.7% of
+frames. By default, formants are unfiltered. Their median difference from
+Praat's is 5.4 Hz for F1, 13.1 Hz for F2 and 18.5 Hz for F3, but one frame in
+twenty differs by more than 58, 203 and 340 Hz. With the optional 400 Hz
+bandwidth filter, the median for F3 is 62.4 Hz, and F3 is missing in 29.0% of
+frames. The [validation report](docs/VALIDATION.md) also gives errors against
+known resonances and laryngograph recordings, and the [validation
+folder](validation/README.md) explains how to repeat the tests.
 
 ## Citing openphon
 
@@ -105,15 +88,15 @@ If you use openphon in research, please cite it. The citation data are in
 [`CITATION.cff`](CITATION.cff), and GitHub's "Cite this repository" button
 formats them:
 
-> Machado de Souza, E. (2026). *openphon* (Version 0.1.0-rc.5) [Computer
+> Machado de Souza, E. (2026). *openphon* (Version 0.1.0-rc.6) [Computer
 > software]. University of Salamanca. https://doi.org/10.5281/zenodo.23100641
 
 Each release is archived on Zenodo. DOI 10.5281/zenodo.23100641 always
 resolves to the latest version, and every version also has its own DOI on
 the [Zenodo record](https://doi.org/10.5281/zenodo.23100641).
 
-## Licence
+## License
 
 The code is licensed under [Apache-2.0](LICENSE). Third-party dependencies
 and the [public benchmark audio](validation/PUBLIC_AUDIO_LICENSES.md) have
-their own licence notices.
+their own license notices.

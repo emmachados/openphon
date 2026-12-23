@@ -1,164 +1,183 @@
 # openphon user guide
 
-openphon is a phonetics workbench for phones and tablets: record or
-import speech, inspect waveform and spectrogram, track F0, intensity,
-and formants, annotate on multiple tiers, and export Praat-compatible
-TextGrids and measurement tables. Everything runs on the device;
-nothing requires a network connection.
+openphon records or imports speech on a phone or tablet, shows its waveform
+and spectrogram, measures F0, intensity and formants, and stores annotations
+as Praat TextGrids. To see the name of an icon, hold a finger on it. The app
+can also be built for Windows, where it has not been tested.
 
-## Recording
+## Record
 
-Tap the microphone button on the library screen. The sample rate
-(16/22.05/44.1/48 kHz) and the microphone DSP switches (auto gain,
-echo cancellation, noise suppression) are set in Settings → Recording.
-The DSP switches default to off: for acoustic measurement the signal
-should reach the analysis unprocessed, and they should stay off unless
-a recording is unusable without them.
+Choose the Sample rate in Settings. To measure, keep Automatic gain control,
+Echo cancellation and Noise suppression off: they alter the level and the
+spectrum. iPhone and iPad do not have these three switches.
 
-An audio interruption can pause capture. The button then reads
-**Paused · Stop**, and elapsed capture time stops advancing. Tap it to
-save the portion already recorded; begin a new recording when ready.
-Capture does not resume automatically after the interruption.
+1. Tap Record and allow the microphone.
+2. Watch Input level. If it says Clipping, move away from the microphone and
+   start again.
+3. Tap Stop.
 
-## Importing
+The recording takes its name from the time at which it started. Recording
+continues with the screen off. If a call or another app interrupts it, the
+recording does not resume and a message stays on the screen: tap “Paused,
+stop” to keep what was recorded. If the app closes while recording, the
+library shows what was stored the next time you open it, as “Recovered
+recording”.
 
-The import button on the library screen accepts WAV files from the
-system file picker: 16-, 24-, or 32-bit integer PCM and 32-bit float
-(the format modern field recorders write), plain or extensible header.
-Files at any of the supported sample rates are analyzed as-is; stereo
-files are averaged to mono. Recordings load fully into memory, so files
-are capped at about 35 minutes at 48 kHz (proportionally longer at
-lower rates); trim longer field sessions before importing. Import a matching
-TextGrid separately from the annotation menu. To transfer a complete library,
-use the backup and restore commands described below.
+openphon opens recordings of up to 34 minutes at 48000 Hz, 37 at 44100 Hz or
+104 at 16000 Hz. Longer ones are saved and can only be exported.
 
-## Analysis
+## Import
 
-Opening a recording shows the waveform, spectrogram, and analysis
-tracks (F0, intensity, formants), time-aligned with a shared cursor and
-playback. Which layers are drawn is chosen from the Layers button in
-the transport bar; hidden layers are still computed. Analysis
-parameters (F0 search range, formant ceiling, time steps, dynamic
-range) are set per recording from the settings sheet; the Adult male /
-Adult female / Child chips prefill the standard ranges. Defaults follow
-Praat's (10 ms step, F0 75–600 Hz, 5 formants below 5500 Hz, 25 ms
-formant window, pre-emphasis from 50 Hz).
+Import audio, in the library, accepts WAV files up to the same length: 16-,
+24- or 32-bit PCM or 32-bit float, at any sample rate. Stereo channels are
+averaged for the analysis. TextGrids are imported separately (see
+[Annotate](#annotate)).
 
-The effective analysis defaults are saved when a recording is first opened.
-Subsequent changes to the application's defaults do not change that recording.
-Analysis failures appear with a Retry action. Measurement export is enabled
-only after pitch, intensity and formants have finished successfully. A settings
-change invalidates affected tracks; late results from earlier settings cannot
-replace the current analysis.
+## Check the recordings
 
-The [validation report](VALIDATION.md) describes agreement with Praat at
-specified settings, with the numerical results and their limits.
+The library shows the date of each recording, or that of its import. The next
+line has the duration, the file details, any clipping and the estimated
+signal-to-noise ratio (SNR). It is red if there is clipping, if the SNR is
+below 15 dB or if the recording is “almost silent”. The SNR compares loud and
+quiet parts, so a recording without pauses, such as a sustained vowel,
+usually has none.
 
-## Correcting pitch
+With six or more recordings, Search recordings finds them by name.
 
-The pitch tracker chooses one F0 value per 10 ms frame from up to four
-candidate periodicities, or calls the frame unvoiced. Where it chooses
-wrongly, typically an octave error or voicing in breath or noise, the
-**Edit pitch** button (the line-chart icon in the transport bar) turns on
-pitch editing. Zoomed in far enough that frames are at least 3 px apart,
-each frame's candidates are drawn as rings.
+## Look and listen
 
-- Tap a ring to use that candidate for its frame.
-- Select a stretch, then use the edit bar to move its voiced frames an
-  octave down or up, set its frames unvoiced, voice its unvoiced frames
-  with their best candidate, or revert it to the automatic track. An
-  octave move snaps to a candidate within a semitone of the target when
-  one exists.
-- Undo and redo (Ctrl+Z, Ctrl+Y on a keyboard) apply to pitch edits while
-  editing is on.
+On the waveform or the spectrogram of an open recording:
 
-Edited frames are marked with a square (or a cross at the floor when set
-unvoiced) whenever the pitch layer is shown. Every consumer of the F0
-track uses the corrected values: the readout, the measurement exports, the
-voice report and the command line. In the voice report the corrected track
-places the glottal pulses, as an edited Pitch object does in Praat, so
-jitter, shimmer, the period count and the F0 summary follow the edits;
-HNR does not depend on the track.
+- Tap to place the cursor and read F0, intensity and F1 to F3.
+- Drag one finger to select a stretch, and drag its edges to adjust it.
+- Pinch to zoom, and move two fingers sideways to scroll.
+- Double tap to see the whole recording, except in the F0 tab.
 
-Edits are saved automatically beside the recording as
-`<name>.pitchedits.csv`, a comment line holding the pitch settings
-followed by `time_s,f0_hz` rows (0 = unvoiced). They belong to the time
-step, floor and ceiling they were made at: after changing any of those,
-the edits are kept on disk but not applied, and the edit bar offers to
-restore the settings or discard the edits. Library backups include the
-file; deleting a recording deletes it.
+Play starts at the cursor, and Pause leaves the cursor where the sound
+stopped. Play selection repeats the stretch if Loop selection is on.
+Playback speed offers 0.5×, 0.75× and 1×.
 
-## Annotation
+In the View tab, Layers chooses what is drawn and Zoom in enlarges the
+selection. Zoom in on a long recording to see every value.
 
-Create a TextGrid from the annotation menu, then add interval or point
-tiers. On touch screens, boundaries are inserted, selected, and dragged
-with a finger (a time readout follows the dragged boundary); labels are
-edited by double-tap. All edits undo/redo.
+Formants are hidden where the intensity is more than 30 dB below the maximum
+of the recording. Exports do include them, so check the intensity there.
 
-Use **Save TextGrid** to save edits. Leaving a recording with unsaved
-changes offers Save, Discard and Cancel. If saving fails, the editor stays
-open. Edits made during an ongoing save remain marked as unsaved.
+## Choose the analysis settings
 
-## Exporting
+View > Settings opens the settings stored with the recording. Default
+analysis settings, in the library Settings, applies to recordings not opened
+yet.
 
-From the annotation menu:
+Adult male, Adult female and Child fill in the pitch range and a formant
+ceiling of 5000, 5500 and 5500 Hz. Tap Apply to use them. Write numbers such
+as 5500 without a separator.
 
-- **Export TextGrid** writes a Praat text-format TextGrid.
-- **Export measurements** writes a CSV with one row per interval of the
-  active interval tier, or the first interval tier when a point tier is active:
-  duration, mean/median F0, F1–F3 at the midpoint, mean
-  intensity. Formants use the nearest frame inside the interval. Missing
-  measurements are empty cells, including F0 in an interval without voiced
-  frames. `f0_frames`, `voiced_f0_frames` and `intensity_frames` report the
-  contributing frame counts. For an even number of voiced frames, the median
-  averages the two middle values. When pitch edits apply, a final `f0_edited_frames` column
-  counts the corrected frames in each interval.
+Before you measure formants, compare the dots with the spectrogram, and
+change Ceiling or Count, under Formants, if they do not match. In high
+voices, including most children's voices, the harmonics are so far apart that
+a dot can fall on a harmonic and a formant can be missing. The ceiling of
+Child was [checked with 46 children](VALIDATION.md#ceiling-for-children),
+none under 10 years old.
 
-Each measurement CSV is accompanied by a `.metadata.json` file containing the
-analysis settings, source audio SHA-256 and bundled software version. An
-individual export records the exact measured annotation tier and pitch
-corrections, including edits still present in the editor. The bundled version
-identifies the source version; it does not identify build-number overrides
-supplied when packaging the application.
+“Discard formants with a bandwidth over 400 Hz” is a filter that earlier
+versions always applied and that is now off. Try it if there are dots between
+two formants where the spectrogram has no band. In recordings it [discards
+true formants more often than false
+ones](VALIDATION.md#the-optional-bandwidth-filter), and then the value given
+as F2 can be that of F3. Turn it off if a visible band loses its dots.
 
-The `formant_analysis` object records the effective 25 ms window, 50 Hz
-pre-emphasis, 400 Hz bandwidth cutoff and processing revision, alongside the
-chosen ceiling, frame step and maximum formant count. The cutoff is a
-candidate-selection heuristic: removing a candidate shifts the higher
-survivors down one numbered slot. The [validation report](VALIDATION.md)
-describes the measured consequences and the remaining high-F0 errors.
+## Measure a voice
 
-On Android and iOS both exports open the system share sheet; on desktop they
-open a save dialog. The library screen's menu also offers **Export
-measurements (library)**. Choose an interval tier by name; the command uses
-each recording's saved settings and applies matching pitch corrections.
-It saves pending edits in the open recording before reading the library.
-The `file` column identifies the recording by its unique library-relative
-path; display names remain in the metadata. A report lists every excluded
-recording and its reason, including missing or ambiguous tiers, unreadable
-files and incompatible pitch corrections. The JSON also includes the source
-TextGrid and pitch-correction file checksums. Recordings without saved settings
-use the current application defaults, which are recorded in the metadata.
+Select the steady part of a sustained vowel and tap Report in the Measure
+tab. The voice report gives F0 (median, mean and SD), mean HNR, jitter,
+shimmer and the number of glottal periods. Intonation and consonants also
+change HNR, jitter and shimmer, so do not compare the values of connected
+speech with those of a vowel.
 
-## Backing up and restoring
+In voices with almost no noise, openphon can give a [much lower HNR than
+Praat](VALIDATION.md#harmonics-to-noise-ratio): 28.4 dB against 36.5 in one
+synthetic vowel.
 
-**Back up library…** saves the open recording's pending edits and produces
-`openphon_library.zip`. Its versioned `manifest.json` contains recording
-names, creation times in UTC, format metadata and complete effective analysis
-settings. The archive contains each WAV and its available TextGrid and pitch
-corrections, with SHA-256 checksums. Recordings without saved settings receive
-the current application defaults in the archive.
+## Correct F0
 
-**Restore library backup…** accepts that ZIP and verifies every checksum,
-audio header, annotation and pitch-correction file before adding recordings.
-Restoration creates new library entries and retains existing recordings,
-including entries with the same display name. A failed database update rolls
-back the new entries and removes only the files created by that restore.
-Earlier backups consisting of separate files are not ZIP archives; their WAVs
-and TextGrids can still be imported separately.
+In the F0 tab, spread two fingers until about one second fills the screen.
+Rings show up to four candidates per value: tap the right one. To correct a
+stretch, select it and tap a tool. −1 octave halves F0 and +1 octave doubles
+it. Unvoiced removes it, Voiced adds it where it is missing and Revert
+returns to the automatic values.
+
+Squares mark the corrected values, and crosses those set to unvoiced.
+Corrections are saved automatically and used in every measurement. If you
+then change the pitch range or the time step, you cannot measure until you
+tap Restore pitch settings or Discard edits in the F0 tab.
+
+## Annotate
+
+In the Annotate tab, TextGrid > New TextGrid creates one interval tier called
+“phones”. For several tiers or for points, create the TextGrid in Praat and
+use TextGrid > Import TextGrid…. If the TextGrid is longer than the
+recording, openphon asks before importing it and does not measure the
+intervals that go past the end.
+
+1. Tap a tier to make it active and select the interval.
+2. Place the cursor and tap Boundary, which adds a point on a point tier.
+   During playback, the mark goes where the sound is.
+3. Double tap an interval or a point, type its label and tap outside it.
+4. Drag a boundary to move it. To remove it, tap it and then Delete.
+5. Choose TextGrid > Save TextGrid.
+
+A dot on the tab marks unsaved changes. If the app closes first, it offers to
+recover them.
+
+## Export
+
+On Android, each export offers Save to this device…, which asks where to put
+each file, and Share…, which sends the files to another app. On iPhone and
+iPad, the share sheet opens.
+
+- Recording actions > Export WAV + TextGrid…, in the library.
+- Annotate > TextGrid > Export TextGrid…, with unsaved changes included.
+- Measure > Save WAV: the selection, as a 16-bit mono WAV.
+- Measure > Export: a CSV file with the measurements of the recording, which
+  needs a TextGrid.
+- Export measurements (library), in the library menu: one CSV file for all
+  recordings.
+
+The CSV has one row for each labelled interval of the active tier, or of the
+first interval tier if the active one has points: duration, mean and median
+F0, F1 to F3 at the midpoint and the mean of the intensity values in dB. An
+empty cell is a missing measurement. The columns ending in `_frames` count
+the values behind each figure, and `f0_edited_frames` those corrected by
+hand.
+
+Each CSV comes with a `.metadata.json` file that records the analysis
+settings, the openphon version and a checksum of the audio.
+
+For all recordings, you choose a tier by name. Each one is measured with its
+own settings, and a report explains which were left out. The `file` column
+has the name of the file inside the app, and `display_name` in the JSON file
+the name in the library.
+
+## Back up
+
+System backups leave the library out. Back up library…, in the library menu,
+creates a ZIP with all recordings, TextGrids, F0 corrections and analysis
+settings. Make one before you remove the app or change device.
+
+Restore library backup… adds the recordings of a ZIP and replaces nothing. If
+some are already in the library, choose Only the missing ones, because
+Restore all adds them again. Restored files take the name of the recording.
+
+## Language and colors
+
+Settings has the Language, the Appearance and, under Tracks, the colors. In
+Spanish, the screen shows a decimal comma and exported files a point.
 
 ## Command line
 
-The same analyses are scriptable with `openphon-cli` (see
-[the CLI instructions](../cli/README.md)): track extraction to CSV, batch measurement recipes
-over WAV + TextGrid pairs, and point-tier event listings.
+The [`openphon` command](../cli/README.md) runs the same analyses on a
+computer. To use your F0 corrections there, unzip a library backup: each
+folder in `recordings` has the audio, its TextGrid and
+`audio.pitchedits.csv`. The [validation report](VALIDATION.md) compares the
+results with Praat.

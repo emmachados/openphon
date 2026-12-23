@@ -1,43 +1,50 @@
 # Privacy statement
 
-openphon records, analyzes and annotates speech on the device. The
-application has no backend, account system, telemetry, advertising or
-cloud SDK. Export is initiated by the user through a system share sheet
-or save dialog. The Android release manifest requests microphone access;
-development builds also request network access for Flutter tooling.
+Updated 23 December 2026.
 
-## Library storage and backups
+openphon records and analyzes speech on the device and sends nothing. It has
+no server, accounts, advertising or usage statistics. The Android app does
+not request access to the Internet.
 
-Recordings, annotations, preferences and the database are stored in the
-application-support directory. Android disables automatic backup and
-excludes application data from both cloud backup and device transfer in
-its backup rules. On iOS, startup creates the Application Support and
-Documents directories, sets their backup-exclusion attributes and checks
-that the attributes were applied before opening the library. A failure
-shows a retry screen. Documents is included in this preparation because
-older libraries may be migrated from that location.
+## What the app stores
 
-These settings were inspected in a signed Android release package and
-verified on an iOS simulator. A physical-device backup/restore or transfer
-was not performed in this verification. On desktop, user-configured
-backup software can copy application files.
+The private storage of the app holds your recordings and imported audio,
+their TextGrids, the F0 corrections, annotation changes you have not saved,
+the analysis settings of each recording, your preferences and a database
+with the name and date of each recording.
 
-Exported copies are outside the library's backup rules. Selecting a cloud
-location or another application in the system picker/share sheet can
-transfer those copies according to that provider's settings. Deleting a
-recording in openphon does not delete copies previously exported elsewhere.
+The library is excluded from system backups on Android and iOS, and on
+Android also from the transfer to a new device.
 
-Removing the app and its data removes the local library. iOS offloading,
-which retains app data, is different from deleting the app. Use
-*Back up library…* to export recordings, TextGrids and a `manifest.csv`
-index before removing the application or moving to another device.
-System backup is not a substitute for this export.
+Deleting a recording removes its audio, TextGrid, F0 corrections and unsaved
+changes. Removing the app removes the whole library. On iOS, offloading the
+app keeps it. If you want to keep your recordings, use Back up library…
+before you remove the app or change device.
 
-## Validation data
+## Permissions
 
-The reproducible release check uses synthesized signals and public speech
-selected from CIEMPIESS Light and Spanish Common Voice. It verifies the
-committed public-audio hashes and does not read the separate private
-participant corpus used in earlier research. Private participant audio
-and its manifest are excluded from the source repository. See the
-[validation report](VALIDATION.md) for the tested material and procedure.
+- Microphone, to record. You can import and analyze files without it.
+- On Android, a foreground service and notifications, to continue recording
+  with the screen off and show that a recording is running or has been
+  interrupted. Recording also works without notifications.
+- On iOS, audio in the background, also to continue recording with the screen
+  off.
+
+openphon reads only the files you choose in the system file picker, and saves
+exports only where you choose.
+
+## Copies outside the library
+
+Recordings and measurements leave the app only when you export or copy them.
+From then on they depend on the app or service you chose, and deleting a
+recording in openphon does not delete them.
+
+To export files, openphon prepares copies in its temporary storage. It
+deletes them when you save them to the device or cancel. When you share them,
+the last copies are deleted the next time openphon starts, at the latest,
+because the other app may still be reading them. The temporary copies of the
+files you import are deleted when the import ends. Whatever an interruption
+leaves behind is deleted at the next start.
+
+Questions can be sent through the [issue
+tracker](https://github.com/emmachados/openphon/issues), which is public.

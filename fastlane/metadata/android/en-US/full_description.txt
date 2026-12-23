@@ -1,16 +1,15 @@
-openphon is a phonetics application for Android and iOS. Record mono WAV
-audio or import WAV files, then inspect synchronized waveform and
-spectrogram views. Measure fundamental frequency, intensity and formants,
-adjust analysis settings, correct pitch tracking errors by hand, and
-annotate interval and point tiers.
+openphon is a phonetics app for recording, measuring and annotating speech on a phone or tablet.
 
-Import and export Praat TextGrid files, share a recording with its
-annotations, and export measurements as CSV. Analysis runs locally.
-No account is required. Recordings leave the application when you choose
-to export or share them. The library is excluded from automatic system
-backups; export a library backup before removing the app or changing device.
+Record WAV audio with a level meter that warns of clipping, or import WAV files. Recording continues with the screen off.
 
-The algorithms and validation procedure are open source. Measurements
-depend on the recording and analysis settings. The published validation
-report describes comparisons with Praat. openphon is not a medical
-diagnostic tool.
+See the waveform and the spectrogram with F0, intensity and formant tracks. Tap to read values, drag to select a stretch, pinch to zoom, and play the selection in a loop or at half speed.
+
+Set the pitch range and the formant ceiling for each recording, and correct F0 errors by hand.
+
+Annotate with interval and point tiers and exchange TextGrid files with Praat. A TextGrid created in the app has one interval tier. Imported TextGrids keep all their tiers.
+
+Export the duration, F0, formants and intensity of each labelled interval as CSV, for one recording or for the whole library, and save the files to the device or share them. The voice report gives HNR, jitter and shimmer for sustained vowels.
+
+The analysis runs on the device. The app has no accounts or advertising, and recordings leave it only when you export them. System backups do not include the library, so make a backup in the app before you remove it or change device.
+
+The interface is in English and Spanish. The code is open source, and a public report compares the measurements with those of Praat. openphon is not a medical device and does not give diagnoses.

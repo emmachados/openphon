@@ -1,25 +1,22 @@
 # Application build and development
 
 The Flutter application calls the Rust core in `../core` through
-`flutter_rust_bridge` and the glue crate in `rust/`. Cargokit builds the
-native library during Flutter builds.
+`flutter_rust_bridge` and the crate in `rust/`. Cargokit builds the native
+library during the Flutter build.
 
 ## Toolchain
 
-Builds use Flutter 3.47.0, Dart 3.13.0, Rust stable, Java 17 for Android,
-and Xcode with CocoaPods for iOS. The release was built with rustc 1.97.1.
-The Android minimum is API 24; the iOS deployment
-minimum is 15.0. Dependency versions are recorded in `pubspec.lock`,
-`ios/Podfile.lock` and the Xcode Swift package lockfiles.
+Flutter 3.47.0, Dart 3.13.0, Rust stable (the release used rustc 1.97.1),
+Java 17 for Android, and Xcode with CocoaPods for iOS. The minimum versions
+are Android API 24 and iOS 15.0. The versions of the dependencies are in
+`pubspec.lock`, `ios/Podfile.lock` and the Swift package lockfiles of Xcode.
 
-The Rust plugin currently uses CocoaPods while other iOS plugins use
-Swift Package Manager. Flutter warns that this fallback will be removed
-in a future version. The pinned toolchain builds successfully with it.
+Flutter warns that a future version will not support the CocoaPods fallback,
+which the Rust plugin still uses. The versions above build with it.
 
 ## Commands
 
-Run these from `app/`, with Flutter and Cargo on PATH and the appropriate
-platform SDK installed:
+Run these from `app/`:
 
 ```sh
 flutter pub get --enforce-lockfile
@@ -29,45 +26,52 @@ flutter build apk --debug --target-platform android-arm64 --no-pub
 flutter build ios --simulator --debug --no-pub
 flutter devices
 flutter test integration_test --no-pub --no-uninstall -d <device-id>
+cargo test --locked --manifest-path rust/Cargo.toml
+cargo test --release --manifest-path ../core/Cargo.toml
+cargo test --locked --manifest-path ../cli/Cargo.toml
 ```
 
-For Android, set `JAVA_HOME` to a Java 17 installation. Select a device
-identifier from `flutter devices`; do not assume a particular simulator
-or connected phone. Native integration tests require a supported target.
-The native suite covers bridge calls, DSP, TextGrid I/O, pitch correction,
-playback, backup restoration, export readiness and backup-exclusion readback.
-The export test intercepts the share method channel to inspect prepared files;
-provider and system share interfaces need separate device checks.
+For Android, set `JAVA_HOME` to a Java 17 installation. Take the device
+identifier from `flutter devices`.
 
-`--no-uninstall` retains the app data after native tests. Flutter 3.47's
-`flutter test` otherwise uninstalls the app by default; use the flag on a
-device that contains recordings. This command requires a USB connection
-for a physical iPhone because its test configuration disables publication
-of the debugging port. Installing or launching the signed release archive
-over the local network is a separate operation.
+Keep `--no-uninstall` on a device that contains recordings: without it,
+`flutter test` removes the app and its library when it finishes. On a
+physical iPhone, the integration tests need a USB connection. They do not
+cover the share sheet or the dialog with which Android saves a file, so both
+have to be checked by hand.
 
-After editing `rust/src/api/*.rs`, regenerate the bridge with
-`flutter_rust_bridge_codegen generate` using version 2.12.x. After changing
-the Drift schema, run `dart run build_runner build --delete-conflicting-outputs`.
-Core and CLI tests run with `cargo test --locked --manifest-path
-../core/Cargo.toml` and the corresponding `../cli/Cargo.toml` path. See
-[validation instructions](../validation/README.md) for numerical checks.
+The checks of the measurements are described in the [validation
+instructions](../validation/README.md).
+
+## Generated files
+
+Commit the files that these commands generate.
+
+- After editing `rust/src/api/*.rs`, run
+  `flutter_rust_bridge_codegen generate` with version 2.12.0.
+- After changing the Drift schema, run
+  `dart run build_runner build --delete-conflicting-outputs`.
+- After adding or changing a text of the interface, edit both
+  `lib/l10n/app_en.arb` and `lib/l10n/app_es.arb` and run
+  `flutter gen-l10n`. `test/spanish_test.dart` fails if a text or a
+  placeholder is missing in one of them.
+- After changing the Rust lockfile, run
+  `python3 ../scripts/generate_rust_licenses.py`, which writes the Rust
+  licenses shown in the app. Flutter collects those of the Dart packages.
 
 ## Release builds
 
-`.github/workflows/app.yml` checks analysis, Flutter tests, unsigned Android
-production packaging, iOS simulator integration tests and unsigned iOS
-production compilation. The unsigned CI artifacts are verification outputs.
-They cannot be distributed as signed installation packages.
-
-Test results and supported device checks are listed in
-[release status](../docs/RELEASE.md).
+`.github/workflows/app.yml` runs the static analysis, the Flutter and bridge
+tests, an unsigned Android release build, the integration tests on an iOS
+simulator and an unsigned iOS release build. The unsigned packages cannot be
+distributed. [Releases](../docs/RELEASE.md) gives the steps of a release, the
+test results and the devices checked.
 
 ### Android signing
 
-Copy `android/key.properties.example` to a private location outside this
-repository and supply a release keystore and its credentials. Relative
-keystore paths resolve beside that properties file. Build with:
+Copy `android/key.properties.example` to a private location outside the
+repository and fill in the keystore and its credentials. Relative keystore
+paths start at the folder of that file. Then run:
 
 ```sh
 export OPENPHON_ANDROID_KEY_PROPERTIES=/absolute/private/path/key.properties
@@ -75,51 +79,40 @@ flutter build appbundle --release
 flutter build apk --release
 ```
 
-The fallback properties location is the ignored `android/key.properties`.
-With Flutter 3.47, omit `--no-pub` from Android release builds. That flag
-skips regenerating the plugin registrant and can retain a test-only plugin
-reference after `flutter pub get` or a debug build. CI first enforces the
-lockfile and checks that the release build leaves it unchanged.
+Without the variable, the build reads `android/key.properties`, which Git
+ignores. It fails if the signing data are missing or incomplete, unless
+`OPENPHON_UNSIGNED_RELEASE=1` asks for an unsigned package.
 
-Release tasks fail when signing material is absent or incomplete. There is
-no debug-key fallback. `OPENPHON_UNSIGNED_RELEASE=1` explicitly permits an
-unsigned build for CI packaging checks. Verify a signed APK with Android
-Build Tools `apksigner verify --verbose --print-certs` before distributing it.
-Never commit signing files, passwords or a signing-key archive.
+Do not use `--no-pub` in Android release builds. With Flutter 3.47 it can
+leave a reference to a test plugin in the package.
+
+Before distributing an APK, check its signature with
+`apksigner verify --verbose --print-certs`. Never commit signing files or
+passwords.
 
 ### iOS distribution
 
-An active Apple Developer Program membership and access to App Store
-Connect distribution are required. Select the enrolled team in Xcode,
-then archive the Runner scheme with automatic signing. A development-signed
-archive is insufficient for TestFlight or App Store distribution. Keep
-certificates and provisioning profiles outside the source repository.
+TestFlight and the App Store need an active Apple Developer Program
+membership and a distribution signature. Select the team in Xcode and
+archive the Runner scheme with automatic signing. Keep certificates and
+provisioning profiles outside the repository.
 
-## Storage and platform notes
+## Storage
 
-`libraryRoot()` in `lib/src/audio/recorder_service.dart` locates the
-application-support directory. Mobile backup exclusions are described in
-[the privacy statement](../docs/PRIVACY.md). File-provider imports are
-copied into local storage before native parsing. Each export uses a
-separate temporary directory, and iPad sharing supplies a popover origin.
+`libraryRoot()` in `lib/src/audio/recorder_service.dart` returns the
+application-support directory, which contains the database, the preferences
+and the `recordings` folder. The [privacy statement](../docs/PRIVACY.md)
+describes the exclusion from system backups.
 
-Annotation edits are saved with *Save TextGrid*. Leaving an editor with
-unsaved changes offers Save, Discard and Cancel. A failed save keeps the
-editor open. Saves write a temporary sibling file and replace the existing
-TextGrid only after writing and flushing it. Edits made during a save stay
-marked as unsaved.
+A TextGrid is saved to a temporary file that then replaces the previous one.
+Unsaved edits are written to `<name>.draft.TextGrid` two seconds after the
+last change. At start, `take_recovery.dart` adds to the library any WAV in
+`recordings` that is not in the database, and `clearTemporaryCopies()`, in
+`file_exchange.dart`, removes the temporary copies that exports, imports and
+the file picker left behind.
 
-The Windows recorder backend has previously been observed to omit the
-beginning of a take and write a duplicate `fmt` header, which the WAV
-parser tolerates. Windows capture was not retested in this revision.
-`PlaybackService` interpolates the Windows playhead and periodically
-re-anchors it with the native position query. A debug-only library rescan
-action can register WAVs copied into the recordings folder manually.
+## Windows
 
-## Third-party notices
-
-The in-app Licences page includes full Rust dependency licence
-texts from `assets/licenses/rust_licenses.json`. Regenerate this asset with
-`python3 ../scripts/generate_rust_licenses.py` after changing the Rust lockfile.
-Conditional normal dependencies across targets are included; Dart and
-Flutter plugin notices are collected separately by Flutter.
+The app can also be built for Windows, but the current version is untested
+there. In an earlier one, the recorder was seen to omit the beginning of a
+recording and to write the `fmt` header twice, which the WAV reader accepts.

@@ -1,0 +1,15 @@
+openphon es una aplicación de fonética para grabar, medir y anotar el habla en un teléfono o en una tableta.
+
+Grabe audio o importe archivos WAV. Al grabar, un medidor de nivel avisa si hay saturación. La grabación continúa con la pantalla apagada.
+
+Consulte la forma de onda y el espectrograma con las curvas de F0, intensidad y formantes. Toque para leer los valores, arrastre para seleccionar un tramo, separe dos dedos para ampliarlo y escuche la selección en bucle o a media velocidad.
+
+Elija para cada grabación la F0 mínima, la F0 máxima y el formante máximo. Los errores de F0 se corrigen a mano.
+
+Anote en capas de intervalos y de puntos, mueva los límites con el dedo e intercambie archivos TextGrid con Praat. Un TextGrid creado en la aplicación tiene una capa de intervalos. Los importados conservan todas las capas.
+
+Exporte a CSV la duración, la F0, los formantes y la intensidad de cada intervalo etiquetado, en una grabación o en toda la biblioteca. Los archivos se pueden guardar en el dispositivo o compartir. El informe de voz da la HNR, el jitter y el shimmer de las vocales sostenidas.
+
+El análisis se realiza en el dispositivo. No hay cuentas ni publicidad y las grabaciones solo salen de la aplicación cuando se exportan. Las copias de seguridad del sistema no incluyen la biblioteca: haga una copia desde la aplicación antes de desinstalarla o de cambiar de dispositivo.
+
+La interfaz está en español y en inglés. El código es abierto y un informe público compara las medidas con las de Praat. openphon no es un producto sanitario ni ofrece diagnósticos.

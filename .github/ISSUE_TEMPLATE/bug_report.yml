@@ -1,12 +1,12 @@
 name: Bug report
-description: The application or command line behaves incorrectly or fails.
+description: The app or the command line fails or gives a wrong result.
 labels: [bug]
 body:
   - type: input
     id: version
     attributes:
       label: openphon version
-      description: Settings > About in the app; for the CLI, the commit it was built from.
+      description: In the app, Settings > About openphon. For the command line, the commit it was built from.
     validations:
       required: true
   - type: input
@@ -25,7 +25,7 @@ body:
   - type: textarea
     id: observed
     attributes:
-      label: What happened, and what you expected
+      label: What happened and what you expected
     validations:
       required: true
   - type: textarea
@@ -33,5 +33,5 @@ body:
     attributes:
       label: Files
       description: >-
-        Attach audio only if you may share it publicly. Do not attach
-        recordings of research participants.
+        Issues are public. Attach audio only if you may publish it, and
+        never recordings of research participants.

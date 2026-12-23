@@ -1,58 +1,59 @@
 # Contributing to openphon
 
-Bug reports, measurement discrepancies and code changes are welcome through
+Bug reports, differences in measurements and code changes are welcome as
 [GitHub issues](https://github.com/emmachados/openphon/issues) and pull
-requests. Contributions are accepted under the repository's Apache-2.0
-licence.
+requests. Contributions are accepted under the Apache-2.0 licence of the
+repository.
 
 ## Reporting a problem
 
-Use the issue forms. A measurement discrepancy needs the openphon version,
-the analysis settings, the Praat version and settings it is compared with,
-and the values from both. Attach audio only when you have the right to
-share it publicly; a synthetic signal that reproduces the problem is
-preferable to participant speech.
+Use the issue forms. To report a difference in a measurement, give the
+openphon version, the analysis settings, the Praat version and settings, and
+the values from both programs. The `.metadata.json` file exported with the
+measurements contains the openphon version and settings.
+
+Attach audio only if you have the right to publish it. A synthetic signal
+that shows the problem is better than the speech of a participant.
 
 ## Building and testing
 
-Toolchain versions, platform setup and bridge generation are described in
-the [application README](app/README.md). Before submitting a change, run
-the checks that cover the code it touches:
+The [application README](app/README.md) describes the toolchain and the
+generated files, including the texts in English and Spanish. Before sending
+a change, run the tests of the code it affects:
 
 ```sh
 cargo test --release --manifest-path core/Cargo.toml
 cargo test --locked --manifest-path cli/Cargo.toml
+cargo test --locked --manifest-path app/rust/Cargo.toml
 cd app && flutter analyze --no-pub && flutter test --no-pub
 ```
 
-Changes to the Rust API in `app/rust/src/api/` require regenerating the
-Dart bindings with `flutter_rust_bridge_codegen generate` 2.12.0 from
-`app/`, and committing the generated files.
+CI runs the tests of the folders that a push or a pull request changes.
 
 ## Changes to the analysis core
 
-Code in `core/` is a clean-room implementation from published algorithm
-descriptions and documented default parameters. Do not read, port or
-paraphrase Praat's source code; cite the publication an algorithm comes
-from in the module documentation.
+The code in `core/` is written from published descriptions of the algorithms
+and documented default values. Do not read, port or paraphrase the source
+code of Praat. Cite in the module documentation the publication that an
+algorithm comes from.
 
-Any change that can alter a number must pass the validation described in
+A change that can alter a measurement must pass the validation in
 [validation/README.md](validation/README.md), which CI runs on changes to
-`core/`, `cli/` and `validation/`. Thresholds are not adjusted to make a
-check pass. A parameter may be tuned only on the calibration subset of
-the public tier (`partition_public.json`); the evaluation subset is scored
-once, at the chosen value, and the result is reported whatever it is.
-Record the calibration evidence in the code comment beside the parameter
-and in [docs/VALIDATION.md](docs/VALIDATION.md).
+`core/`, `cli/` and `validation/`. Do not change a threshold to make a check
+pass. Tune parameters only on the calibration subset of the public
+recordings (`validation/partition_public.json`). Score the evaluation subset
+once, with the chosen value, and report the result whatever it is.
+
+Record the calibration in [docs/VALIDATION.md](docs/VALIDATION.md). In the
+code, a short comment beside the parameter gives its source.
 
 ## Data
 
-Participant recordings never enter the repository, its history or an
-issue. The public benchmark audio is fetched from its release archive by
-`validation/fetch_public.py`; derived per-frame caches stay local.
+Recordings of research participants never enter the repository, its history
+or an issue. `validation/fetch_public.py` downloads the public recordings,
+and the files computed from each frame stay on your computer.
 
 ## Line endings
 
-Some files use CRLF line endings and others LF. Keep the ending a file
-already has; editors that normalise whole files produce diffs that hide
-the actual change.
+Some files have CRLF line endings and others LF. Keep those of the file you
+edit, so that the diff shows only your change.

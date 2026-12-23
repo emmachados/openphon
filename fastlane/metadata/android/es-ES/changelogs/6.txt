@@ -1,0 +1,5 @@
+Los formantes ya no se filtran por ancho de banda y cambian también en grabaciones anteriores. El filtro se puede activar en «Ajustes de análisis». También cambian la F0, la HNR, el jitter y el shimmer.
+
+La grabación continúa con la pantalla apagada. Se recuperan las grabaciones interrumpidas y las anotaciones sin guardar.
+
+Novedades: interfaz en español, herramientas en cuatro pestañas, búsqueda en la biblioteca e indicador del nivel de entrada. Lo exportado se puede guardar en el dispositivo.

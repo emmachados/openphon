@@ -1,12 +1,12 @@
 name: Measurement discrepancy
-description: A value differs from Praat or from a known ground truth.
+description: A value differs from that of Praat or from a known value.
 labels: [measurement]
 body:
   - type: input
     id: version
     attributes:
       label: openphon version
-      description: Settings > About in the app; for the CLI, the commit it was built from.
+      description: In the app, Settings > About openphon. For the command line, the commit it was built from.
     validations:
       required: true
   - type: dropdown
@@ -21,16 +21,17 @@ body:
     attributes:
       label: Settings on both sides
       description: >-
-        openphon analysis settings (time step, pitch floor and ceiling,
-        formant ceiling and number), the Praat version and the Praat
-        command and settings used for comparison.
+        For openphon, the time step, the floor and ceiling of Pitch, and the
+        ceiling, count and bandwidth filter of Formants, or the
+        .metadata.json file exported with the measurements. For Praat, its version, the command and its
+        settings.
     validations:
       required: true
   - type: textarea
     id: values
     attributes:
       label: Values
-      description: Times and values from both tools, or a CSV excerpt.
+      description: Times and values from both programs, or part of the CSV.
     validations:
       required: true
   - type: textarea
@@ -38,5 +39,6 @@ body:
     attributes:
       label: Signal
       description: >-
-        A synthetic signal or a publicly shareable recording that
-        reproduces the difference. Do not attach participant speech.
+        A synthetic signal, or a recording that you may publish, that shows
+        the difference. Issues are public: never attach recordings of
+        research participants.
