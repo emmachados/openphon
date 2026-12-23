@@ -1,10 +1,6 @@
-//! Short-time power spectrogram.
-//!
-//! Windowing (Gaussian or Hann), optional pre-emphasis, FFT via rustfft,
-//! power in dB re 2e-5 (samples treated as Pascals, Praat's convention).
-//! The Gaussian window follows the published description in the Praat
-//! manual: physical window twice the effective length, edge value
-//! subtracted so it reaches zero.
+//! Short-time power spectrogram in dB re 2e-5, with samples as sound pressure
+//! in Pascals, as in Praat. The Gaussian window follows Praat's manual: twice
+//! the effective length, less its value at the edge.
 
 use rustfft::FftPlanner;
 use rustfft::num_complex::Complex;
@@ -87,8 +83,10 @@ pub fn pre_emphasize(samples: &mut [f64], sample_rate: f64, from_hz: f64) {
 }
 
 pub fn compute(samples: &[f64], sample_rate: u32, params: &SpectrogramParams) -> Spectrogram {
+    let finite = crate::finite_samples(samples);
+    let samples = &finite[..];
     let sr = sample_rate as f64;
-    // Gaussian uses a physical window twice the effective length.
+    // The Gaussian window is twice the effective length.
     let physical_s = match params.window {
         WindowShape::Gaussian => 2.0 * params.window_s,
         WindowShape::Hann => params.window_s,
@@ -104,8 +102,7 @@ pub fn compute(samples: &[f64], sample_rate: u32, params: &SpectrogramParams) ->
     let max_freq = params.max_freq_hz.min(sr / 2.0);
     let n_bins = ((max_freq / freq_step).floor() as usize + 1).min(fft_n / 2 + 1);
 
-    // Frame centres step through the signal; frames needing samples beyond
-    // either end are dropped (no zero-padding of the signal itself).
+    // Frames that need samples beyond either end are dropped.
     let half = win_n / 2;
     let mut frame_starts = Vec::new();
     let mut start = 0usize;
@@ -126,11 +123,9 @@ pub fn compute(samples: &[f64], sample_rate: u32, params: &SpectrogramParams) ->
     }
 }
 
-/// Spectrogram restricted to frames whose centres fall in [t0_s, t1_s].
-/// Frames stay on the same global grid as [`compute`] (starts at multiples
-/// of the hop), so the output equals the corresponding slice of the
-/// whole-file spectrogram; `first_time_s` is absolute. Per-call cost
-/// scales with the requested range, not the file length.
+/// Spectrogram of the frames whose centres fall in [t0_s, t1_s], on the grid
+/// of [`compute`]: equal to that slice of the whole. `first_time_s` is
+/// absolute.
 pub fn compute_range(
     samples: &[f64],
     sample_rate: u32,
@@ -138,6 +133,8 @@ pub fn compute_range(
     t0_s: f64,
     t1_s: f64,
 ) -> Spectrogram {
+    let finite = crate::finite_samples(samples);
+    let samples = &finite[..];
     let sr = sample_rate as f64;
     let physical_s = match params.window {
         WindowShape::Gaussian => 2.0 * params.window_s,
@@ -173,8 +170,7 @@ pub fn compute_range(
     }
     let k1 = (k1_f as usize).min(k_last_global);
 
-    // Slice with one extra history sample so pre-emphasis (a first-difference
-    // filter) matches the whole-file computation exactly.
+    // One extra sample of history, for the pre-emphasis difference.
     let s_begin = k0 * hop;
     let s_end = k1 * hop + win_n;
     let hist = if params.pre_emphasis_hz > 0.0 && s_begin > 0 {
@@ -182,8 +178,10 @@ pub fn compute_range(
     } else {
         0
     };
-    let mut source = samples[s_begin - hist..s_end].to_vec();
-    pre_emphasize(&mut source, sr, params.pre_emphasis_hz);
+    let mut source = std::borrow::Cow::Borrowed(&samples[s_begin - hist..s_end]);
+    if params.pre_emphasis_hz > 0.0 {
+        pre_emphasize(source.to_mut(), sr, params.pre_emphasis_hz);
+    }
     let source = &source[hist..];
 
     let frame_starts: Vec<usize> = (0..=(k1 - k0)).map(|k| k * hop).collect();
@@ -214,9 +212,8 @@ fn process_frames(
 
     let mut values_db = vec![DB_FLOOR; frame_starts.len() * n_bins];
     let mut buf = vec![Complex::new(0.0, 0.0); fft_n];
-    // Praat convention: sample values are sound pressure in Pascals,
-    // reference 2e-5 Pa. Window power is compensated so a full-scale sine
-    // reads the same regardless of window shape.
+    // Re 2e-5 Pa. Window power is compensated: a full-scale sine reads the
+    // same with either window.
     let win_power: f64 = weights.iter().map(|w| w * w).sum::<f64>() / win_n as f64;
     let p_ref_sq = 2e-5f64 * 2e-5;
 
@@ -231,7 +228,7 @@ fn process_frames(
         }
         fft.process(&mut buf);
         for bi in 0..n_bins {
-            // One-sided power spectral estimate, window-power compensated.
+            // One-sided power estimate.
             let mag_sq = buf[bi].norm_sqr();
             let scale = if bi == 0 || bi == fft_n / 2 { 1.0 } else { 2.0 };
             let power = scale * mag_sq / (fft_n as f64 * win_n as f64 * win_power);
@@ -293,7 +290,7 @@ mod tests {
             );
             let mid = sg.n_frames / 2;
             let row = &sg.values_db[mid * sg.n_bins..(mid + 1) * sg.n_bins];
-            // Total power = sum over bins (linear), should equal signal power.
+            // Sum over bins (linear): the signal's power.
             let total: f64 = row
                 .iter()
                 .map(|&db| 4e-10 * 10f64.powf(db as f64 / 10.0))
@@ -335,7 +332,7 @@ mod tests {
         let level = |sg: &Spectrogram, hz: f64| sg.values_db[mid * sg.n_bins + bin(sg, hz)];
         let flat_diff = level(&flat, 4000.0) - level(&flat, 200.0);
         let tilted_diff = level(&tilted, 4000.0) - level(&tilted, 200.0);
-        // 6 dB/oct over log2(4000/200) = 4.32 octaves ≈ 26 dB of relative boost.
+        // 6 dB/oct over log2(4000/200) = 4.32 octaves: about 26 dB.
         assert!(
             tilted_diff - flat_diff > 20.0,
             "flat {flat_diff} dB, tilted {tilted_diff} dB"
@@ -358,7 +355,6 @@ mod tests {
             let whole = compute(&s, sr, &params);
             let part = compute_range(&s, sr, &params, 0.3, 0.6);
             assert!(part.n_frames > 100);
-            // Locate the matching frame offset in the whole-file grid.
             let offset =
                 ((part.first_time_s - whole.first_time_s) / whole.time_step_s).round() as usize;
             for fi in 0..part.n_frames {
@@ -371,7 +367,6 @@ mod tests {
                     );
                 }
             }
-            // Frame centres really are inside the requested range.
             assert!(part.first_time_s >= 0.3 - 1e-9);
             let last = part.first_time_s + (part.n_frames - 1) as f64 * part.time_step_s;
             assert!(last <= 0.6 + 1e-9);
@@ -383,16 +378,16 @@ mod tests {
         let sr = 44100u32;
         let s = sine(500.0, 0.5, sr as f64, 0.5);
         let params = SpectrogramParams::default();
-        // Range past the end: empty.
+        // Past the end.
         let past = compute_range(&s, sr, &params, 2.0, 3.0);
         assert_eq!(past.n_frames, 0);
         assert!(past.values_db.is_empty());
-        // Range wider than the file: same as whole computation.
+        // Wider than the file.
         let wide = compute_range(&s, sr, &params, -1.0, 10.0);
         let whole = compute(&s, sr, &params);
         assert_eq!(wide.n_frames, whole.n_frames);
         assert!((wide.first_time_s - whole.first_time_s).abs() < 1e-12);
-        // Inverted range: empty.
+        // Inverted.
         assert_eq!(compute_range(&s, sr, &params, 0.4, 0.2).n_frames, 0);
     }
 

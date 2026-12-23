@@ -1,11 +1,15 @@
-//! Formant tracking: Burg LPC + polynomial roots, after Praat's published
-//! algorithm description (To Formant (burg)): resample to twice the formant
-//! ceiling, pre-emphasize above 50 Hz, Gaussian window, Burg's method,
-//! roots of the prediction polynomial, keep poles inside the frequency
-//! band. Clean-room: implemented from the manual and standard DSP texts,
-//! no Praat source consulted.
+//! Formant tracking by Burg LPC and polynomial roots, after the description of
+//! "To Formant (burg)..." in Praat's manual. Clean-room implementation from
+//! the manual and standard DSP texts.
+//!
+//! The signal is resampled to twice the formant ceiling, pre-emphasized and
+//! cut into Gaussian windows. The poles of each Burg polynomial inside the
+//! band are its formants.
 
 use rustfft::num_complex::Complex64;
+
+/// Limit of the optional bandwidth filter, for `FormantParams::max_bandwidth_hz`.
+pub const MAX_BANDWIDTH_HZ: f64 = 400.0;
 
 #[derive(Debug, Clone, Copy)]
 pub struct FormantParams {
@@ -13,21 +17,20 @@ pub struct FormantParams {
     pub time_step_s: f64,
     /// Maximum number of formants returned per frame (LPC order is twice this).
     pub max_formants: usize,
-    /// Formant ceiling: analysis band is [50, ceiling] Hz. Praat defaults:
-    /// 5500 for female voices, 5000 for male.
+    /// Formant ceiling. Formants are kept from 50 Hz to 50 Hz below it. Praat
+    /// defaults: 5500 for female voices, 5000 for male.
     pub ceiling_hz: f64,
     /// Effective analysis window length in seconds.
     pub window_s: f64,
     /// 6 dB/oct pre-emphasis above this frequency.
     pub pre_emphasis_hz: f64,
-    /// Heuristic bandwidth ceiling for candidate selection. Surviving poles
-    /// are sorted and compacted; rejection can change their numbered slots.
-    /// A narrow bandwidth alone does not establish resonance identity.
+    /// Poles with a wider bandwidth are dropped before the formants are
+    /// numbered, and the ones above move down a slot. Infinite (no filter) by
+    /// default; the filter uses `MAX_BANDWIDTH_HZ`.
     pub max_bandwidth_hz: f64,
-    /// Place frames as Praat does: exact time step, grid centred in the
-    /// signal, each frame taken around its centre time. Off by default: the
-    /// default grid starts at the first sample, with the hop rounded to whole
-    /// samples of the resampled signal.
+    /// Take the frames of Praat's "To Formant (burg)...", without removing a
+    /// mean level. A time step of zero or less is then a quarter of
+    /// `window_s`. Rules: docs/PRAAT_GRID.md.
     pub praat_grid: bool,
 }
 
@@ -39,7 +42,7 @@ impl Default for FormantParams {
             ceiling_hz: 5500.0,
             window_s: 0.025,
             pre_emphasis_hz: 50.0,
-            max_bandwidth_hz: 400.0,
+            max_bandwidth_hz: f64::INFINITY,
             praat_grid: false,
         }
     }
@@ -59,52 +62,122 @@ pub struct FormantTrack {
     pub frames: Vec<FormantFrame>,
 }
 
+/// Upsampling kernel half-width in input samples.
 const HALF_TAPS: i64 = 32;
+/// Downsampling transition band, centred on the new Nyquist frequency.
+const TRANSITION_HZ: f64 = 200.0;
+/// Downsampling stopband attenuation.
+const STOPBAND_DB: f64 = 60.0;
 
-/// Windowed-sinc kernel coefficient at offset `x` (input samples).
-fn resample_kernel(x: f64, cutoff: f64, half_taps: i64) -> f64 {
-    let sinc = if x.abs() < 1e-12 {
-        cutoff
-    } else {
-        (std::f64::consts::PI * cutoff * x).sin() / (std::f64::consts::PI * x)
-    };
-    // Hann taper over the tap span.
-    let w = 0.5 + 0.5 * (std::f64::consts::PI * x / half_taps as f64).cos();
-    sinc * w
+/// A windowed-sinc resampling kernel.
+#[derive(Clone, Copy, Debug)]
+struct Kernel {
+    /// Sinc cutoff relative to the input Nyquist frequency.
+    cutoff: f64,
+    /// Half-width in input samples.
+    half_taps: i64,
+    window: Window,
 }
 
-/// Windowed-sinc resampling (anti-aliased for downsampling).
+#[derive(Clone, Copy, Debug)]
+enum Window {
+    Hann,
+    /// Kaiser window of shape `beta`, with I0(beta) for its normalization.
+    Kaiser {
+        beta: f64,
+        i0_beta: f64,
+    },
+}
+
+impl Kernel {
+    /// Downsampling: a Kaiser-windowed sinc, -6 dB at the new Nyquist
+    /// frequency, of order (A - 8) / (2.285 dw) (Kaiser 1974), dw the
+    /// transition width in radians per input sample. Upsampling: a
+    /// Hann-windowed sinc with its cutoff at 0.95 of the input Nyquist
+    /// frequency.
+    fn for_rates(sr_in: f64, sr_out: f64) -> Self {
+        if sr_out >= sr_in {
+            return Kernel {
+                cutoff: 0.95,
+                half_taps: HALF_TAPS,
+                window: Window::Hann,
+            };
+        }
+        let beta = 0.1102 * (STOPBAND_DB - 8.7);
+        let dw = 2.0 * std::f64::consts::PI * TRANSITION_HZ / sr_in;
+        let order = (STOPBAND_DB - 8.0) / (2.285 * dw);
+        Kernel {
+            cutoff: sr_out / sr_in,
+            half_taps: ((order + 1.0) / 2.0).ceil().max(1.0) as i64,
+            window: Window::Kaiser {
+                beta,
+                i0_beta: bessel_i0(beta),
+            },
+        }
+    }
+
+    /// Coefficient at offset `x` input samples.
+    fn at(&self, x: f64) -> f64 {
+        let sinc = if x.abs() < 1e-12 {
+            self.cutoff
+        } else {
+            (std::f64::consts::PI * self.cutoff * x).sin() / (std::f64::consts::PI * x)
+        };
+        let h = self.half_taps as f64;
+        let w = match self.window {
+            Window::Hann => 0.5 + 0.5 * (std::f64::consts::PI * x / h).cos(),
+            Window::Kaiser { beta, i0_beta } => {
+                let r = (x / h).abs();
+                if r > 1.0 {
+                    0.0
+                } else {
+                    bessel_i0(beta * (1.0 - r * r).sqrt()) / i0_beta
+                }
+            }
+        };
+        sinc * w
+    }
+}
+
+/// Modified Bessel function of the first kind, order zero, by its series.
+fn bessel_i0(x: f64) -> f64 {
+    let (mut sum, mut term, mut k) = (1.0, 1.0, 1.0);
+    loop {
+        term *= (x / (2.0 * k)) * (x / (2.0 * k));
+        sum += term;
+        if term < 1e-17 * sum {
+            return sum;
+        }
+        k += 1.0;
+    }
+}
+
+/// Windowed-sinc resampling, anti-aliased by `Kernel::for_rates`. Samples
+/// beyond the recording count as zero.
 ///
-/// Integer sample rates take a polyphase fast path: the fractional output
-/// positions repeat with period `sr_out / gcd`, so each phase's kernel
-/// coefficients are computed once instead of two transcendentals per tap
-/// per output sample (the naive form dominated formant tracking).
-/// When downsampling, the sinc and its Hann window both expand by
-/// `sr_in / sr_out`. Keeping a fixed number of input taps would shorten
-/// the low-pass filter at higher input rates and admit aliased energy.
-/// This is the rate scaling in Smith, *Physical Audio Signal Processing*,
-/// https://www.dsprelated.com/freebooks/pasp/Windowed_Sinc_Interpolation.html.
+/// At rates of up to three decimals the output positions repeat, and the
+/// coefficients of each phase are computed once.
 pub fn resample(samples: &[f64], sr_in: f64, sr_out: f64) -> Vec<f64> {
     if (sr_in - sr_out).abs() < 1e-9 {
         return samples.to_vec();
     }
-    // Cutoff relative to the input rate, leaving a little transition band.
-    let cutoff = (sr_out / sr_in).min(1.0) * 0.95;
-    let half_taps = (HALF_TAPS as f64 / (sr_out / sr_in).min(1.0)).ceil() as i64;
-    let taps = (2 * half_taps) as usize;
     let n_out = ((samples.len() as f64) * sr_out / sr_in).floor() as usize;
-    let (si, so) = (sr_in.round(), sr_out.round());
-    if (sr_in - si).abs() < 1e-9 && (sr_out - so).abs() < 1e-9 && si >= 1.0 && so >= 1.0 {
-        let g = gcd(si as u64, so as u64);
-        let p = (so as u64 / g) as usize;
-        let q = (si as u64 / g) as usize;
-        // Degenerate ratios would need an enormous coefficient table; the
-        // generic path handles them (never hit by real sample rates).
-        if p <= 65536 && p.checked_mul(taps).is_some_and(|n| n <= 1_048_576) {
-            return resample_polyphase(samples, p, q, cutoff, half_taps, n_out);
+    resample_from(samples, sr_in, sr_out, 0.0, n_out)
+}
+
+/// `n_out` output samples, the first at input position `first`.
+fn resample_from(samples: &[f64], sr_in: f64, sr_out: f64, first: f64, n_out: usize) -> Vec<f64> {
+    let kernel = Kernel::for_rates(sr_in, sr_out);
+    for scale in [1.0, 10.0, 100.0, 1000.0] {
+        let (si, so) = ((sr_in * scale).round(), (sr_out * scale).round());
+        if (sr_in * scale - si).abs() < 1e-6 && (sr_out * scale - so).abs() < 1e-6 && si >= 1.0 && so >= 1.0 {
+            let g = gcd(si as u64, so as u64);
+            let p = (so as u64 / g) as usize;
+            let q = (si as u64 / g) as usize;
+            return resample_polyphase(samples, p, q, &kernel, first, n_out);
         }
     }
-    resample_generic(samples, sr_in, sr_out, cutoff, half_taps, n_out)
+    resample_generic(samples, sr_in, sr_out, &kernel, first, n_out)
 }
 
 fn gcd(mut a: u64, mut b: u64) -> u64 {
@@ -114,56 +187,50 @@ fn gcd(mut a: u64, mut b: u64) -> u64 {
     a
 }
 
+/// Largest coefficient table kept in memory, in coefficients (8 MB).
+const MAX_TABLE: usize = 1_048_576;
+
 fn resample_polyphase(
     samples: &[f64],
     p: usize,
     q: usize,
-    cutoff: f64,
-    half_taps: i64,
+    kernel: &Kernel,
+    first: f64,
     n_out: usize,
 ) -> Vec<f64> {
-    // Output index k sits at input position t = k*q/p = a*q + b*q/p with
-    // a = k/p, b = k%p: the fractional part depends only on the phase b.
+    // Output k sits at input position first + k*q/p = a*q + t, with a = k/p,
+    // b = k%p and t = first + b*q/p: its fraction depends only on phase b.
+    let half_taps = kernel.half_taps;
     let n_taps = (2 * half_taps) as usize;
-    let mut taps = vec![0.0f64; p * n_taps];
-    let mut base = vec![0i64; p];
-    for b in 0..p {
-        let t = (b * q) as f64 / p as f64;
+    // First input sample of phase b at a = 0; its coefficients go to `row`.
+    let fill = |b: usize, row: &mut [f64]| -> i64 {
+        let t = first + (b * q) as f64 / p as f64;
         let j0 = t.floor();
-        base[b] = j0 as i64;
-        for i in 0..n_taps {
+        for (i, tap) in row.iter_mut().enumerate() {
             let m = i as i64 - half_taps + 1; // j = j0 + m
-            taps[b * n_taps + i] = resample_kernel(t - (j0 + m as f64), cutoff, half_taps);
+            *tap = kernel.at(t - (j0 + m as f64));
         }
-        let row = &mut taps[b * n_taps..(b + 1) * n_taps];
         let gain = row.iter().sum::<f64>();
         for tap in row {
             *tap /= gain;
         }
-    }
+        j0 as i64 - half_taps + 1
+    };
     let n = samples.len() as i64;
-    let mut out = Vec::with_capacity(n_out);
-    for k in 0..n_out {
-        let (a, b) = (k / p, k % p);
-        let start = (a * q) as i64 + base[b] - half_taps + 1;
-        let row = &taps[b * n_taps..(b + 1) * n_taps];
+    let output = |start: i64, row: &[f64]| -> f64 {
         let mut acc = 0.0;
         if start >= 0 && start + n_taps as i64 <= n {
             let seg = &samples[start as usize..start as usize + n_taps];
-            // With unity DC gain, y = anchor + sum(w * (x - anchor)).
-            // Summing differences makes a constant segment exact across
-            // phases. Otherwise roundoff survives frame centering and
-            // scale-invariant Burg analysis can fit poles to a silent gap.
-            // This fixed arithmetic identity has no tuned parameter; see
-            // validation/release_resampling_calibration.json for its checks.
+            // The taps sum to one, so y = anchor + sum(w * (x - anchor)),
+            // which is exact on a constant segment. Roundoff there would let
+            // Burg fit poles to a silent gap.
             let anchor = seg[0];
             for i in 0..n_taps {
                 acc += (seg[i] - anchor) * row[i];
             }
             acc += anchor;
         } else {
-            // Frame straddles the signal edge: skip out-of-range taps,
-            // matching the generic path.
+            // Skip out-of-range taps, as the generic path does.
             for (i, c) in row.iter().enumerate() {
                 let j = start + i as i64;
                 if j >= 0 && j < n {
@@ -171,7 +238,30 @@ fn resample_polyphase(
                 }
             }
         }
-        out.push(acc);
+        acc
+    };
+    let mut out = vec![0.0; n_out];
+    if p.checked_mul(n_taps).is_some_and(|size| size <= MAX_TABLE) {
+        let mut table = vec![0.0f64; p * n_taps];
+        let base: Vec<i64> = table
+            .chunks_exact_mut(n_taps)
+            .enumerate()
+            .map(|(b, row)| fill(b, row))
+            .collect();
+        for (k, y) in out.iter_mut().enumerate() {
+            let (a, b) = (k / p, k % p);
+            let row = &table[b * n_taps..(b + 1) * n_taps];
+            *y = output((a * q) as i64 + base[b], row);
+        }
+    } else {
+        // Too many phases for a table: one at a time, over all its outputs.
+        let mut row = vec![0.0f64; n_taps];
+        for b in 0..p.min(n_out) {
+            let base = fill(b, &mut row);
+            for (a, y) in out[b..].iter_mut().step_by(p).enumerate() {
+                *y = output((a * q) as i64 + base, &row);
+            }
+        }
     }
     out
 }
@@ -180,22 +270,22 @@ fn resample_generic(
     samples: &[f64],
     sr_in: f64,
     sr_out: f64,
-    cutoff: f64,
-    half_taps: i64,
+    kernel: &Kernel,
+    first: f64,
     n_out: usize,
 ) -> Vec<f64> {
+    let half_taps = kernel.half_taps;
     let mut out = Vec::with_capacity(n_out);
     for k in 0..n_out {
-        let t = k as f64 * sr_in / sr_out; // position in input samples
+        let t = first + k as f64 * sr_in / sr_out; // position in input samples
         let j0 = t.floor() as i64;
         let mut acc = 0.0;
         let mut gain = 0.0;
-        // Apply the same constant-preserving identity before normalization.
-        // At file boundaries keep the original zero-padding calculation.
+        // As above; the file's ends keep the zero padding.
         let in_bounds = j0 - half_taps + 1 >= 0 && j0 + half_taps < samples.len() as i64;
         let anchor = if in_bounds { samples[j0 as usize] } else { 0.0 };
         for j in (j0 - half_taps + 1)..=(j0 + half_taps) {
-            let weight = resample_kernel(t - j as f64, cutoff, half_taps);
+            let weight = kernel.at(t - j as f64);
             gain += weight;
             if j < 0 || j >= samples.len() as i64 {
                 continue;
@@ -233,7 +323,7 @@ pub fn burg(x: &[f64], order: usize) -> Vec<f64> {
         for i in 1..=(m + 1) {
             a[i] = prev[i] + k * prev[m + 1 - i];
         }
-        // Update error sequences (backwards over i so b[i-1] is pre-update).
+        // Backwards over i: b[i-1] must be the value before the update.
         for i in ((m + 1)..n).rev() {
             let fi = f[i];
             f[i] = fi + k * b[i - 1];
@@ -243,8 +333,8 @@ pub fn burg(x: &[f64], order: usize) -> Vec<f64> {
     a[1..].to_vec()
 }
 
-/// Numerical checks on a complete root set. Small backward error alone does
-/// not establish small root error when the polynomial is ill-conditioned.
+/// Numerical checks on a complete root set. A small backward error does not
+/// bound the root error of an ill-conditioned polynomial.
 #[derive(Debug, Clone, Default)]
 pub struct RootDiagnostics {
     pub iterations: usize,
@@ -279,8 +369,7 @@ pub struct RootSolution {
     pub diagnostics: RootDiagnostics,
 }
 
-// Retain the original iteration budget and step tolerance. The other checks
-// use degree-scaled floating-point allowances, not acoustic error thresholds.
+// Limits of the Durand–Kerner iteration.
 const ROOT_ITERATIONS: usize = 200;
 const ROOT_STEP_TOLERANCE: f64 = 1e-12;
 const ROOT_CONJUGATE_TOLERANCE: f64 = 8.0 * ROOT_STEP_TOLERANCE;
@@ -313,9 +402,8 @@ fn inspect_roots(coeffs: &[f64], roots: &[Complex64], diagnostics: &mut RootDiag
     }
     diagnostics.max_relative_residual = Some(residual);
 
-    // A real polynomial's nonreal roots must occur in conjugate pairs. Match
-    // each root once; a nearest-neighbour check without ownership can reuse a
-    // partner and accept the wrong number of upper-half-plane roots.
+    // The nonreal roots of a real polynomial come in conjugate pairs. Each
+    // root is matched once, or one partner could serve two.
     let mut used = vec![false; roots.len()];
     let mut conjugate_error = 0.0f64;
     for (i, root) in roots.iter().enumerate() {
@@ -346,10 +434,9 @@ fn inspect_roots(coeffs: &[f64], roots: &[Complex64], diagnostics: &mut RootDiag
     }
     diagnostics.max_conjugate_mismatch = Some(conjugate_error);
 
-    // Check the complete multiset, not just individual residuals: duplicate
-    // copies of one exact root also have zero residual. Reconstruct prod(z-r)
-    // and compare all coefficients in the infinity norm. See the definition
-    // of polynomial backward error in De Teran, Dopico and Perez (2014), sec. 3:
+    // Rebuild prod(z - r) and compare coefficients in the infinity norm: a
+    // duplicated root has zero residual too. Backward error as in De Teran,
+    // Dopico and Perez (2014), sec. 3:
     // https://eprints.maths.manchester.ac.uk/2162/1/berr_rootfiedlers-mims.pdf
     let mut reconstructed = vec![Complex64::new(1.0, 0.0)];
     for root in roots {
@@ -386,8 +473,8 @@ fn root_validation_failure(
     if !residual.is_finite() {
         return Some(RootFailureReason::NonFiniteValidation);
     }
-    // Horner evaluation is linear in degree; reconstruction uses quadratic
-    // work. These generous roundoff allowances do not certify forward error.
+    // Roundoff allowances: Horner evaluation is linear in the degree, the
+    // reconstruction quadratic.
     let n = degree.max(1) as f64;
     if residual > 64.0 * n * f64::EPSILON {
         return Some(RootFailureReason::ResidualTooLarge);
@@ -407,10 +494,9 @@ fn root_validation_failure(
     None
 }
 
-/// Checked Durand–Kerner roots of z^p + c[0] z^(p-1) + ... + c[p-1].
-/// A complete finite, converged root set must pass residual, real-polynomial
-/// conjugacy and coefficient-reconstruction checks. Unresolved sets are errors;
-/// the returned diagnostics do not claim a bound on individual root error.
+/// Durand–Kerner roots of `z^p + c[0] z^(p-1) + ... + c[p-1]`, checked for
+/// residual, conjugacy and reconstruction. A set that fails is an error. The
+/// diagnostics do not bound the error of a single root.
 pub fn checked_poly_roots(coeffs: &[f64]) -> Result<RootSolution, RootFailure> {
     let p = coeffs.len();
     let mut diagnostics = RootDiagnostics::default();
@@ -484,9 +570,8 @@ pub fn checked_poly_roots(coeffs: &[f64]) -> Result<RootSolution, RootFailure> {
     }
 }
 
-/// Roots of a real monic polynomial, or an empty vector if the numerical solve
-/// is unresolved. Use `checked_poly_roots` for the failure reason. Rejecting the
-/// entire set prevents unverified roots from becoming displayed formants.
+/// Roots of a real monic polynomial, or an empty vector if the solve is not
+/// verified; `checked_poly_roots` gives the reason.
 pub fn poly_roots(coeffs: &[f64]) -> Vec<Complex64> {
     checked_poly_roots(coeffs)
         .map(|solution| solution.roots)
@@ -503,10 +588,8 @@ fn gaussian_window(n: usize) -> Vec<f64> {
         .collect()
 }
 
-/// Convert a pole to frequency and bandwidth. Reflecting an exterior pole to
-/// 1/conj(z) preserves its angle and replaces its radius with its reciprocal:
-/// B = -(sample_rate/pi) ln(min(r, 1/r)) = (sample_rate/pi) abs(ln(r)).
-/// See the published LPC conversion description (not implementation source):
+/// Frequency and bandwidth of a pole. A pole outside the unit circle is
+/// reflected to 1/conj(z), which gives B = (sample_rate/pi) |ln r|:
 /// https://www.fon.hum.uva.nl/praat/manual/LPC__To_Formant.html
 fn formant_from_root(root: Complex64, sample_rate: f64) -> (f64, f64) {
     let frequency = root.arg() * sample_rate / (2.0 * std::f64::consts::PI);
@@ -514,97 +597,156 @@ fn formant_from_root(root: Complex64, sample_rate: f64) -> (f64, f64) {
     (frequency, bandwidth)
 }
 
-/// Start, length and centre time of each frame on the resampled signal.
-fn frame_spans(
-    n_in: usize,
-    sr_in: u32,
-    n_work: usize,
-    win_n: usize,
-    hop: usize,
-    params: &FormantParams,
-) -> Vec<(usize, usize, f64)> {
-    let sr_work = 2.0 * params.ceiling_hz;
-    if !params.praat_grid {
-        let mut spans = Vec::new();
-        let mut start = 0usize;
-        while start + win_n <= n_work {
-            spans.push((start, win_n, (start + win_n / 2) as f64 / sr_work));
-            start += hop;
+/// Frames centred on the recording, by the rules of docs/PRAAT_GRID.md.
+struct CentredGrid {
+    /// Samples at the analysis rate, their period and the time of the first.
+    n: usize,
+    period_s: f64,
+    origin_s: f64,
+    /// Samples that a window spans.
+    window_n: usize,
+    count: usize,
+    first_s: f64,
+    step_s: f64,
+}
+
+impl CentredGrid {
+    /// `None` where Praat refuses the analysis: no samples at the analysis
+    /// rate, or a window that holds no more samples than the model order.
+    fn new(n_in: usize, sr_in: f64, sr_work: f64, params: &FormantParams) -> Option<Self> {
+        let period_s = 1.0 / sr_work;
+        let duration_s = n_in as f64 / sr_in;
+        let (n, origin_s) = if sr_in == sr_work {
+            (n_in as f64, 0.5 * period_s)
+        } else {
+            let n = (duration_s * sr_work + 0.5).floor();
+            (n, 0.5 * (duration_s - (n - 1.0) / sr_work))
+        };
+        let physical_s = 2.0 * params.window_s;
+        let window_n = (physical_s / period_s) as usize;
+        if n < 1.0 || window_n <= (2 * params.max_formants).max(1) {
+            return None;
         }
-        return spans;
-    }
-    // Praat's Sampled_shortTermAnalysis on the resampled sound: frames counted
-    // over its duration, grid centred on the original signal. The resampler
-    // aligns output sample 0 with input sample 0.
-    // Praat reads a time step of zero as a quarter of the effective window.
-    let step = if params.time_step_s.is_finite() && params.time_step_s > 0.0 {
-        params.time_step_s
-    } else {
-        0.25 * params.window_s
-    };
-    let min_len = 2 * params.max_formants;
-    let dx = 1.0 / sr_work;
-    let original = n_in as f64 / sr_in as f64;
-    let x1 = 0.5 / sr_in as f64;
-    let duration = (original * sr_work).round() * dx;
-    let physical = 2.0 * params.window_s;
-    if duration < physical {
-        return Vec::new();
-    }
-    let n_frames = ((duration - physical) / step).floor() as usize + 1;
-    let first = 0.5 * original - 0.5 * (n_frames as f64 * step) + 0.5 * step;
-    (0..n_frames)
-        .filter_map(|i| {
-            let t = first + i as f64 * step;
-            let left = ((t - x1) / dx).floor() as isize;
-            let start = (left + 1 - (win_n / 2) as isize).max(0);
-            let end = (left + 1 + (win_n / 2) as isize).min(n_work as isize);
-            (end - start > min_len as isize).then(|| (start as usize, (end - start) as usize, t))
+        let step_s = if params.time_step_s > 0.0 {
+            params.time_step_s
+        } else {
+            params.window_s / 4.0
+        };
+        // `mul_add` here and in `frame` leaves the products unrounded: they
+        // decide which half of a frame gets a sample exactly at its centre.
+        let length_s = n * period_s;
+        let (count, first_s) = if length_s < physical_s {
+            (1, 0.5 * duration_s + 0.5 * period_s)
+        } else {
+            let steps = ((length_s - physical_s) / step_s).floor();
+            let spare_s = (-steps).mul_add(step_s, length_s - period_s);
+            (steps as usize + 1, origin_s + 0.5 * spare_s)
+        };
+        Some(CentredGrid {
+            n: n as usize,
+            period_s,
+            origin_s,
+            window_n,
+            count,
+            first_s,
+            step_s,
         })
-        .collect()
+    }
+
+    /// Start, length and centre time of frame `i`: half a window on each side
+    /// of the centre, within the recording.
+    fn frame(&self, i: usize) -> (usize, usize, f64) {
+        let time_s = (i as f64).mul_add(self.step_s, self.first_s);
+        let right = ((time_s - self.origin_s) / self.period_s + 1.0).floor() as usize;
+        let half = self.window_n / 2;
+        let start = right.saturating_sub(half);
+        (start, (right + half).min(self.n) - start, time_s)
+    }
 }
 
 pub fn track_formants(samples: &[f64], sample_rate: u32, params: &FormantParams) -> FormantTrack {
-    let sr_work = 2.0 * params.ceiling_hz;
-    // Remove overall constant level before resampling. Anchored subtraction
-    // makes whole-file constant input exactly zero; the resampler also
-    // preserves constant intervals within otherwise varying recordings.
-    let anchor = samples.first().copied().unwrap_or(0.0);
+    // As `crate::finite_samples`, inline because the root-solver check
+    // compiles this file alone.
+    let finite: Vec<f64>;
+    let samples = if samples.iter().all(|x| x.is_finite()) {
+        samples
+    } else {
+        finite = samples
+            .iter()
+            .map(|&x| if x.is_finite() { x } else { 0.0 })
+            .collect();
+        &finite
+    };
+    let (sr_in, sr_work) = (sample_rate as f64, 2.0 * params.ceiling_hz);
+    let mut grid = None;
+    if params.praat_grid {
+        grid = CentredGrid::new(samples.len(), sr_in, sr_work, params);
+        if grid.is_none() {
+            return FormantTrack { frames: Vec::new() };
+        }
+    }
+    // Subtracting an anchor first makes a constant input exactly zero. Praat
+    // keeps the level, here and in each frame.
+    let keep_level = params.praat_grid;
+    let anchor = match samples.first() {
+        Some(&x) if !keep_level => x,
+        _ => 0.0,
+    };
     let mut centered: Vec<f64> = samples.iter().map(|s| s - anchor).collect();
-    if !centered.is_empty() {
+    if !keep_level && !centered.is_empty() {
         let mean = centered.iter().sum::<f64>() / centered.len() as f64;
         for s in &mut centered {
             *s -= mean;
         }
     }
-    let work = resample(&centered, sample_rate as f64, sr_work);
-    let mut source = work;
+    let mut source = match &grid {
+        Some(g) if sr_in != sr_work => {
+            let first = g.origin_s * sr_in - 0.5;
+            resample_from(&centered, sr_in, sr_work, first, g.n)
+        }
+        _ => resample(&centered, sr_in, sr_work),
+    };
+    drop(centered); // As large as the recording.
     crate::spectrogram::pre_emphasize(&mut source, sr_work, params.pre_emphasis_hz);
 
-    // Physical window is twice the effective length (Gaussian-like window).
-    let win_n = ((2.0 * params.window_s * sr_work).round() as usize).max(4);
-    let hop = ((params.time_step_s * sr_work).round() as usize).max(1);
     let order = 2 * params.max_formants;
-    let window = gaussian_window(win_n);
+    // Window, and start, length and centre time of every frame.
+    let (window, spans): (Vec<f64>, Vec<(usize, usize, f64)>) = if let Some(g) = &grid {
+        // Without the zeros at both ends of `gaussian_window`.
+        let window = gaussian_window(g.window_n.min(g.n) + 2)[1..].to_vec();
+        (window, (0..g.count).map(|i| g.frame(i)).collect())
+    } else {
+        // The physical window is twice the effective length.
+        let win_n = ((2.0 * params.window_s * sr_work).round() as usize).max(4);
+        let hop = ((params.time_step_s * sr_work).round() as usize).max(1);
+        let spans = (0..=source.len())
+            .step_by(hop)
+            .take_while(|start| start + win_n <= source.len())
+            .map(|start| (start, win_n, (start + win_n / 2) as f64 / sr_work));
+        (gaussian_window(win_n), spans.collect())
+    };
 
-    let spans = frame_spans(samples.len(), sample_rate, source.len(), win_n, hop, params);
-    let mut frames = Vec::new();
+    let mut frames = Vec::with_capacity(spans.len());
     for (start, len, time_s) in spans {
-        // Center before windowing: windowing a constant creates a nonconstant
-        // signal. Subtract an anchor first so constant frames become exactly
-        // zero even when summing their original level would accumulate error.
-        let anchor = source[start];
+        // Centre before windowing: a windowed constant is not constant. The
+        // anchor makes constant frames exactly zero.
+        let anchor = if keep_level { 0.0 } else { source[start] };
         let mut frame: Vec<f64> = source[start..start + len]
             .iter()
             .map(|s| s - anchor)
             .collect();
-        let mean = frame.iter().sum::<f64>() / frame.len() as f64;
+        let mean = if keep_level {
+            0.0
+        } else {
+            frame.iter().sum::<f64>() / frame.len() as f64
+        };
         for (v, w) in frame.iter_mut().zip(&window) {
             *v = (*v - mean) * w;
         }
 
+        // A frame no longer than the model order cannot be fitted.
         let energy: f64 = frame.iter().map(|v| v * v).sum();
-        if energy <= 0.0 {
+        if energy <= 0.0 || len <= order {
             frames.push(FormantFrame {
                 time_s,
                 formants_hz: Vec::new(),
@@ -649,14 +791,92 @@ mod tests {
                     + 0.3 * (2.0 * std::f64::consts::PI * 3100.0 * i as f64 / sr_in).cos()
             })
             .collect();
-        let cutoff = (sr_out / sr_in).min(1.0) * 0.95;
         let n_out = ((s.len() as f64) * sr_out / sr_in).floor() as usize;
         let fast = resample(&s, sr_in, sr_out);
-        let half_taps = (HALF_TAPS as f64 / (sr_out / sr_in)).ceil() as i64;
-        let slow = resample_generic(&s, sr_in, sr_out, cutoff, half_taps, n_out);
+        let slow = resample_generic(&s, sr_in, sr_out, &Kernel::for_rates(sr_in, sr_out), 0.0, n_out);
         assert_eq!(fast.len(), slow.len());
         for (i, (a, b)) in fast.iter().zip(&slow).enumerate() {
             assert!((a - b).abs() < 1e-9, "sample {i}: {a} vs {b}");
+        }
+    }
+
+    #[test]
+    fn awkward_ceilings_resample_as_fast_as_round_ones() {
+        // 1811 phases of 870 taps, too many for the table.
+        let (sr_in, sr_out) = (48000.0, 2.0 * 5433.0);
+        let s: Vec<f64> = (0..5 * 48000)
+            .map(|i| (2.0 * std::f64::consts::PI * 700.0 * i as f64 / sr_in).sin())
+            .collect();
+        let n_out = (s.len() as f64 * sr_out / sr_in).floor() as usize;
+        let t = std::time::Instant::now();
+        let fast = resample(&s, sr_in, sr_out);
+        let fast_s = t.elapsed();
+        let t = std::time::Instant::now();
+        let slow = resample_generic(&s, sr_in, sr_out, &Kernel::for_rates(sr_in, sr_out), 0.0, n_out);
+        let slow_s = t.elapsed();
+        assert_eq!(fast.len(), slow.len());
+        assert!(fast.iter().zip(&slow).all(|(a, b)| (a - b).abs() < 1e-9));
+        assert!(3 * fast_s < slow_s, "{fast_s:?} against {slow_s:?}");
+    }
+
+    /// Largest |H - 1| below the passband edge and largest |H| above the
+    /// stopband edge, over every polyphase row of the downsampling kernel.
+    fn band_errors(sr_in: f64, sr_out: f64, step_hz: f64) -> (f64, f64) {
+        let k = Kernel::for_rates(sr_in, sr_out);
+        let g = gcd(sr_in as u64, sr_out as u64);
+        let (p, q) = ((sr_out as u64 / g) as usize, (sr_in as u64 / g) as usize);
+        let nyquist = sr_out / 2.0;
+        let (pass_edge, stop_edge) = (nyquist - TRANSITION_HZ / 2.0, nyquist + TRANSITION_HZ / 2.0);
+        let (mut pass, mut stop) = (0.0f64, 0.0f64);
+        for b in 0..p {
+            let t = (b * q) as f64 / p as f64;
+            // Tap i sits at offset x0 - i, as in `resample_polyphase`.
+            let x0 = t - t.floor() + (k.half_taps - 1) as f64;
+            let taps: Vec<f64> = (0..2 * k.half_taps).map(|i| k.at(x0 - i as f64)).collect();
+            let gain: f64 = taps.iter().sum();
+            let response = |f: f64| {
+                let w = 2.0 * std::f64::consts::PI * f / sr_in;
+                let (cs, sn) = ((-w).cos(), (-w).sin());
+                let (mut pr, mut pi) = ((w * x0).cos(), (w * x0).sin());
+                let (mut re, mut im) = (0.0, 0.0);
+                for c in &taps {
+                    re += c * pr;
+                    im += c * pi;
+                    (pr, pi) = (pr * cs - pi * sn, pr * sn + pi * cs);
+                }
+                (re * re + im * im).sqrt() / gain
+            };
+            let mut f = 0.0;
+            while f <= pass_edge {
+                pass = pass.max((response(f) - 1.0).abs());
+                f += step_hz;
+            }
+            let mut f = stop_edge;
+            while f < sr_in / 2.0 {
+                stop = stop.max(response(f));
+                f += step_hz;
+            }
+        }
+        (pass, stop)
+    }
+
+    #[test]
+    fn downsampling_kernel_meets_its_design_bands() {
+        // Passband to 100 Hz below the new Nyquist and stopband from 100 Hz
+        // above it, both within 10^(-60 / 20). Kaiser's formulas are
+        // approximate: 5 % allowance.
+        let delta = 1.05 * 10f64.powf(-STOPBAND_DB / 20.0);
+        for (sr_in, sr_out) in [
+            (16000.0, 11000.0),
+            (44100.0, 11000.0),
+            (48000.0, 11000.0),
+            (44100.0, 10000.0),
+        ] {
+            let (pass, stop) = band_errors(sr_in, sr_out, 5.0);
+            assert!(
+                pass <= delta && stop <= delta,
+                "{sr_in} -> {sr_out}: passband {pass:e}, stopband {stop:e}"
+            );
         }
     }
 
@@ -668,7 +888,7 @@ mod tests {
             .collect();
         let out = resample(&s, sr_in, 11000.0);
         assert!((out.len() as i64 - 11000).abs() <= 1);
-        // Interior RMS should stay ~0.707 (amplitude preserved).
+        // RMS of a unit sine: 0.707.
         let mid = &out[2000..9000];
         let rms = (mid.iter().map(|v| v * v).sum::<f64>() / mid.len() as f64).sqrt();
         assert!((rms - 0.7071).abs() < 0.02, "rms {rms}");
@@ -711,8 +931,7 @@ mod tests {
 
     #[test]
     fn resampling_preserves_constant_interiors_exactly_across_phases() {
-        // 44,101 Hz exceeds the polyphase table-size limit, exercising the
-        // generic path; 8 kHz also covers interpolation rather than decimation.
+        // 44,101 Hz has too many phases for a table; 8 kHz interpolates.
         for sr in [8000, 11000, 16000, 44100, 44101, 48000, 96000, 192000] {
             for level in [0.375, 0.1, -0.12345678, 1e-12] {
                 let out = resample(&vec![level; sr / 10], sr as f64, 11000.0);
@@ -729,8 +948,7 @@ mod tests {
         for sr in [16000, 44100, 44101] {
             let signal = vec![0.375; sr / 50];
             let original = resample(&signal, sr as f64, 11000.0);
-            // A one-second input shift maps to exactly 11,000 output samples.
-            // Explicit zero padding must reproduce the implicit boundary rule.
+            // A one-second shift of the input is 11,000 output samples.
             let mut padded = vec![0.0; sr];
             padded.extend_from_slice(&signal);
             padded.resize(padded.len() + sr, 0.0);
@@ -755,9 +973,8 @@ mod tests {
             let mut signal = vec![0.0; sr as usize / 2];
             signal[sr as usize / 10..sr as usize / 5].fill(0.25);
             let track = track_formants(&signal, sr, &params);
-            // These frames are wholly in exact zero input, beyond the 25 ms
-            // half-window and less than 3 ms of resampling support. The last
-            // 60 ms of the file are excluded to avoid zero-padding transients.
+            // Frames wholly in the zeros, beyond the window and the resampling
+            // kernel. The last 60 ms are left out for their transients.
             let interior: Vec<_> = track
                 .frames
                 .iter()
@@ -866,7 +1083,7 @@ mod tests {
         assert_eq!(failure.reason, RootFailureReason::DidNotConverge);
         assert_eq!(failure.diagnostics.iterations, ROOT_ITERATIONS);
         assert!(failure.diagnostics.max_relative_step.unwrap() > ROOT_STEP_TOLERANCE);
-        // Tiny individual residuals cannot rescue an unresolved complete set.
+        // Small residuals do not make the set valid.
         assert!(failure.diagnostics.max_relative_residual.unwrap() < 1e-10);
         assert!(poly_roots(&coefficients).is_empty());
     }
@@ -948,8 +1165,7 @@ mod tests {
         );
     }
 
-    /// Impulse train through second-order resonators = synthetic vowel with
-    /// known formants; the tracker should recover them.
+    /// Impulse train through second-order resonators.
     fn synth_vowel(f0: f64, formants: &[(f64, f64)], sr: f64, dur_s: f64) -> Vec<f64> {
         let n = (sr * dur_s) as usize;
         let period = (sr / f0).round() as usize;
@@ -973,7 +1189,7 @@ mod tests {
             }
             x = y;
         }
-        // Normalize to a speech-like level.
+        // Speech-like level.
         let peak = x.iter().fold(0.0f64, |m, v| m.max(v.abs()));
         x.iter().map(|v| v / peak * 0.3).collect()
     }
@@ -983,12 +1199,21 @@ mod tests {
         v[v.len() / 2]
     }
 
+    /// Five formants asked of three resonances give wide poles between them,
+    /// which the filter drops.
+    fn filtered() -> FormantParams {
+        FormantParams {
+            max_bandwidth_hz: MAX_BANDWIDTH_HZ,
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn recovers_formants_of_synthetic_vowel_a() {
-        // /a/-like: F1 700, F2 1220, F3 2600 (male-ish, F0 120).
+        // /a/ at F0 120.
         let truth = [(700.0, 80.0), (1220.0, 90.0), (2600.0, 120.0)];
         let s = synth_vowel(120.0, &truth, 16000.0, 0.5);
-        let t = track_formants(&s, 16000, &Default::default());
+        let t = track_formants(&s, 16000, &filtered());
         assert!(t.frames.len() > 30);
         for (fi, &(truth_f, _)) in truth.iter().enumerate() {
             let got: Vec<f64> = t
@@ -1009,10 +1234,10 @@ mod tests {
 
     #[test]
     fn recovers_formants_of_synthetic_vowel_i_female() {
-        // /i/-like female: F1 310, F2 2790, F3 3310 (F0 220).
+        // /i/ at F0 220.
         let truth = [(310.0, 60.0), (2790.0, 100.0), (3310.0, 140.0)];
         let s = synth_vowel(220.0, &truth, 44100.0, 0.5);
-        let t = track_formants(&s, 44100, &Default::default());
+        let t = track_formants(&s, 44100, &filtered());
         let mut ok = [0usize; 3];
         let mut total = 0usize;
         for fr in &t.frames {
@@ -1021,10 +1246,7 @@ mod tests {
             }
             total += 1;
             for (fi, &(truth_f, _)) in truth.iter().enumerate() {
-                // F1 gets a wider tolerance: with F0 220 the harmonics are
-                // 220 Hz apart and LPC pulls a low formant toward the
-                // nearest harmonic — a known bias shared by Praat, which
-                // the M3 validation harness measures against directly.
+                // Wider for F1: LPC pulls it toward the nearest harmonic.
                 let tol = if fi == 0 { 120.0 } else { 75.0 };
                 if (fr.formants_hz[fi] - truth_f).abs() < tol {
                     ok[fi] += 1;
@@ -1081,8 +1303,8 @@ mod tests {
 
     #[test]
     fn constant_nonzero_signal_yields_empty_interior_frames() {
-        // Work at the analysis rate to isolate frame centering from resampling.
-        // Pre-emphasis retains the first sample, so exclude its startup frame.
+        // At the analysis rate, without resampling. Pre-emphasis keeps the
+        // first sample, so the first frame is left out.
         for level in [-0.375, 0.1, 0.5] {
             let t = track_formants(&vec![level; 11000], 11000, &Default::default());
             assert!(t.frames.len() > 1);
@@ -1180,43 +1402,6 @@ mod tests {
     }
 
     #[test]
-    fn praat_grid_matches_praat_frame_placement() {
-        // Frame count and first time from Praat 6.1.38 (Parselmouth 0.4.7),
-        // To Formant (burg) with a 6.25 ms step, 25 ms window, 5500 Hz ceiling.
-        let params = FormantParams {
-            time_step_s: 0.00625,
-            praat_grid: true,
-            ..Default::default()
-        };
-        for (n, sr, frames, first) in [
-            (192000, 48000, 632, 0.028125),
-            (22050, 44100, 72, 0.028125),
-            (59259, 48000, 190, 0.02665625),
-            (48000, 16000, 473, 0.025),
-        ] {
-            let signal: Vec<f64> = (0..n).map(|i| ((i * 7919) % 1013) as f64 / 1013.0 - 0.5).collect();
-            let track = track_formants(&signal, sr, &params);
-            assert_eq!(track.frames.len(), frames, "{n} samples at {sr} Hz");
-            for (i, frame) in track.frames.iter().enumerate() {
-                assert!((frame.time_s - (first + i as f64 * 0.00625)).abs() < 1e-9);
-            }
-        }
-    }
-
-    #[test]
-    fn praat_grid_reads_a_zero_step_as_praat_does() {
-        let params = FormantParams {
-            time_step_s: 0.0,
-            praat_grid: true,
-            ..Default::default()
-        };
-        let signal: Vec<f64> = (0..192000).map(|i| ((i * 7919) % 1013) as f64 / 1013.0 - 0.5).collect();
-        let track = track_formants(&signal, 48000, &params);
-        assert_eq!(track.frames.len(), 632);
-        assert!((track.frames[0].time_s - 0.028125).abs() < 1e-9);
-    }
-
-    #[test]
     fn default_grid_is_unchanged() {
         // Hop rounded to 69 samples at 11 kHz; first centre half a 50 ms window in.
         let params = FormantParams {
@@ -1228,5 +1413,325 @@ mod tests {
         assert_eq!(track.frames.len(), 630);
         assert!((track.frames[0].time_s - 0.025).abs() < 1e-12);
         assert!((track.frames[1].time_s - track.frames[0].time_s - 69.0 / 11000.0).abs() < 1e-12);
+    }
+
+    fn hash_noise(n: usize) -> Vec<f64> {
+        (0..n)
+            .map(|i| ((i * 7919) % 1013) as f64 / 1013.0 - 0.5)
+            .collect()
+    }
+
+    fn praat_params(time_step_s: f64, ceiling_hz: f64, window_s: f64) -> FormantParams {
+        FormantParams {
+            time_step_s,
+            ceiling_hz,
+            window_s,
+            praat_grid: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn default_grid_values_are_pinned() {
+        assert!(!FormantParams::default().praat_grid);
+        let t = track_formants(&hash_noise(8000), 16000, &Default::default());
+        assert_eq!(t.frames.len(), 46);
+        for (k, time, f1, f3, b1) in [
+            (0, 0.025, 1442.2359909842794, 2921.081983304894, 96.94643202338122),
+            (20, 0.225, 1440.8879622453003, 2921.9334780237605, 105.53625597815662),
+            (45, 0.475, 1440.3880415392057, 2922.2213506201288, 108.74227865396618),
+        ] {
+            let f = &t.frames[k];
+            assert!((f.time_s - time).abs() < 1e-12);
+            assert!((f.formants_hz[0] - f1).abs() < 1e-6);
+            assert!((f.formants_hz[2] - f3).abs() < 1e-6);
+            assert!((f.bandwidths_hz[0] - b1).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn praat_grid_has_the_frames_measured_in_praat() {
+        // Praat 6.1.38 and 7.0: frames, first time, step. The last five
+        // recordings are about as long as the window or shorter.
+        for (n, sr, step, ceiling, window, count, first, dx) in [
+            (11000, 11000, 0.01, 5500.0, 0.025, 95, 0.030000000000, 0.01),
+            (22000, 11000, 0.01, 5500.0, 0.025, 195, 0.030000000000, 0.01),
+            (44100, 44100, 0.01, 5000.0, 0.025, 96, 0.025000000000, 0.01),
+            (44100, 44100, 0.01, 5500.0, 0.025, 95, 0.030000000000, 0.01),
+            (16013, 16000, 0.0, 5500.0, 0.025, 153, 0.025406250000, 0.00625),
+            (8000, 8000, 0.005, 5500.0, 0.02, 192, 0.022500000000, 0.005),
+            (48000, 48000, 0.0001, 5433.5, 0.03, 9400, 0.030050000000, 0.0001),
+            (96123, 96000, 0.0071, 8000.0, 0.0123, 138, 0.014290625000, 0.0071),
+            (11007, 11000, 2.0, 5500.0, 0.025, 1, 0.500318181818, 2.0),
+            (551, 11000, 0.01, 5500.0, 0.025, 1, 0.025045454545, 0.01),
+            (550, 11000, 0.01, 5500.0, 0.025, 1, 0.025045454545, 0.01),
+            (549, 11000, 0.01, 5500.0, 0.025, 1, 0.025000000000, 0.01),
+            (1000, 44100, 0.01, 5000.0, 0.025, 1, 0.011387868481, 0.01),
+            (3, 44100, 0.01, 5500.0, 0.025, 1, 0.000079468151, 0.01),
+        ] {
+            let t = track_formants(&vec![0.0; n], sr, &praat_params(step, ceiling, window));
+            assert_eq!(t.frames.len(), count, "{n} samples at {sr} Hz, step {step}");
+            for (i, f) in t.frames.iter().enumerate() {
+                assert!((f.time_s - first - i as f64 * dx).abs() < 1e-9, "{n} at {sr}");
+            }
+        }
+    }
+
+    #[test]
+    fn praat_grid_values_match_praat() {
+        // Praat 6.1.38 at the analysis rate: samples, window, frame, F1, F2,
+        // B1. The second window spans an odd number of samples; the last two
+        // recordings are not longer than it.
+        for (n, window, k, f1, f2, b1) in [
+            (1201, 0.025, 0, 997.924705, 2008.837099, 78.442542),
+            (1201, 0.025, 1, 998.068278, 2008.541140, 76.348936),
+            (1201, 0.025, 5, 998.502851, 2007.764573, 70.776260),
+            (1201, 0.02505, 0, 997.903529, 2008.859124, 78.546223),
+            (1201, 0.02505, 3, 998.033710, 2008.600374, 76.704896),
+            (1201, 0.02505, 5, 998.467038, 2007.808174, 71.036961),
+            (400, 0.025, 0, 1000.996650, 2008.067153, 85.762314),
+            (550, 0.025, 0, 999.576973, 2006.309190, 60.127823),
+        ] {
+            let t = track_formants(&hash_noise(n), 11000, &praat_params(0.01, 5500.0, window));
+            assert_eq!(t.frames.len(), if n == 1201 { 6 } else { 1 });
+            let f = &t.frames[k];
+            for (got, want) in [
+                (f.formants_hz[0], f1),
+                (f.formants_hz[1], f2),
+                (f.bandwidths_hz[0], b1),
+            ] {
+                assert!((got - want).abs() < 2e-6, "{n} {window} {k}: {got} vs {want}");
+            }
+        }
+    }
+
+    #[test]
+    fn praat_grid_cuts_only_short_recordings() {
+        // 550-sample windows, 110-sample steps.
+        let grid = |n| CentredGrid::new(n, 11000.0, 11000.0, &praat_params(0.01, 5500.0, 0.025)).unwrap();
+        let g = grid(550 + 3 * 110);
+        assert_eq!(g.count, 4);
+        assert_eq!((g.frame(0).0, g.frame(0).1), (0, 550));
+        assert_eq!((g.frame(3).0, g.frame(3).1), (330, 550));
+        let g = grid(400);
+        assert_eq!((g.count, g.frame(0).0, g.frame(0).1), (1, 0, 400));
+    }
+
+    #[test]
+    fn praat_grid_frames_too_short_for_the_model() {
+        // Praat refuses a window of 10 samples for 10 coefficients.
+        let s = hash_noise(3000);
+        let window = |samples: f64| praat_params(0.01, 5500.0, samples / 22000.0);
+        assert!(track_formants(&s, 11000, &window(10.5)).frames.is_empty());
+        assert!(!track_formants(&s, 11000, &window(11.5)).frames.is_empty());
+        // Ten samples: a frame, but no fit. Eleven: Praat's four formants.
+        let p = praat_params(0.01, 5500.0, 0.025);
+        let t = track_formants(&s[..10], 11000, &p);
+        assert_eq!(t.frames.len(), 1);
+        assert!(t.frames[0].formants_hz.is_empty());
+        let t = track_formants(&s[..11], 11000, &p);
+        assert_eq!(t.frames[0].formants_hz.len(), 4);
+        assert!((t.frames[0].formants_hz[0] - 1562.319344).abs() < 2e-6);
+        // No sample left at the analysis rate, or none to begin with.
+        assert!(track_formants(&s[..2], 44100, &p).frames.is_empty());
+        assert!(track_formants(&[], 44100, &p).frames.is_empty());
+    }
+
+    #[test]
+    fn complex_finiteness_covers_both_parts_and_the_modulus() {
+        assert!(complex_is_finite(Complex64::new(1.0, -2.0)));
+        assert!(!complex_is_finite(Complex64::new(1.0, f64::INFINITY)));
+        assert!(!complex_is_finite(Complex64::new(f64::NAN, 0.0)));
+        // Finite parts whose modulus overflows.
+        assert!(!complex_is_finite(Complex64::new(1.5e308, 1.5e308)));
+    }
+
+    #[test]
+    fn residual_is_relative_to_the_absolute_value_horner_sum() {
+        // |p(z)| / sum |c_i| |z|^i for p = z^2 - 1 at z = +-1.01.
+        let mut d = RootDiagnostics::default();
+        inspect_roots(
+            &[0.0, -1.0],
+            &[Complex64::new(1.01, 0.0), Complex64::new(-1.01, 0.0)],
+            &mut d,
+        );
+        let want = (1.01f64 * 1.01 - 1.0) / (1.01 * 1.01 + 1.0);
+        assert!((d.max_relative_residual.unwrap() - want).abs() < 1e-15);
+    }
+
+    #[test]
+    fn backward_error_compares_reconstructed_coefficients_relative_to_the_largest() {
+        // Roots +-2.01 rebuild z^2 - 4.0401 against z^2 - 4.
+        let mut d = RootDiagnostics::default();
+        inspect_roots(
+            &[0.0, -4.0],
+            &[Complex64::new(2.01, 0.0), Complex64::new(-2.01, 0.0)],
+            &mut d,
+        );
+        assert!((d.coefficient_backward_error.unwrap() - 0.0401 / 4.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn conjugate_mismatch_is_relative_to_the_larger_modulus() {
+        let mut d = RootDiagnostics::default();
+        let roots = [Complex64::new(1.0, 1.0), Complex64::new(1.0, -1.0001)];
+        inspect_roots(&[-2.0, 2.0], &roots, &mut d);
+        let want = 1e-4 / roots[1].norm();
+        assert!((d.max_conjugate_mismatch.unwrap() - want).abs() < 1e-12);
+        assert_eq!(d.unpaired_nonreal_roots, 0);
+    }
+
+    #[test]
+    fn real_root_test_scales_with_the_root_modulus() {
+        // 1e-11 imaginary dust on a root of modulus 10 is within 8e-12 * 10.
+        let mut d = RootDiagnostics::default();
+        inspect_roots(&[-10.0], &[Complex64::new(10.0, 1e-11)], &mut d);
+        assert_eq!(d.unpaired_nonreal_roots, 0);
+    }
+
+    #[test]
+    fn overflowing_residual_scale_is_reported_as_nonfinite() {
+        // z (z - 2e200): the Horner scale at z = 2e200 overflows.
+        let mut d = RootDiagnostics::default();
+        inspect_roots(
+            &[-2e200, 0.0],
+            &[Complex64::new(0.0, 0.0), Complex64::new(2e200, 0.0)],
+            &mut d,
+        );
+        assert_eq!(d.max_relative_residual, Some(f64::INFINITY));
+        assert_eq!(
+            root_validation_failure(2, &d),
+            Some(RootFailureReason::NonFiniteValidation)
+        );
+    }
+
+    #[test]
+    fn validation_allowances_scale_with_degree() {
+        let eps = f64::EPSILON;
+        let diag = |residual: f64, conj: f64, unpaired: usize, coeff: f64| RootDiagnostics {
+            max_relative_residual: Some(residual),
+            max_conjugate_mismatch: Some(conj),
+            unpaired_nonreal_roots: unpaired,
+            coefficient_backward_error: Some(coeff),
+            ..Default::default()
+        };
+        // Half of the 64 n eps and 64 n^2 eps allowances passes at degree 10.
+        assert_eq!(
+            root_validation_failure(10, &diag(320.0 * eps, 0.0, 0, 3200.0 * eps)),
+            None
+        );
+        assert_eq!(
+            root_validation_failure(10, &diag(1e-9, 0.0, 0, 0.0)),
+            Some(RootFailureReason::ResidualTooLarge)
+        );
+        assert_eq!(
+            root_validation_failure(10, &diag(0.0, 0.0, 0, 1e-9)),
+            Some(RootFailureReason::InconsistentPolynomial)
+        );
+        let tol = ROOT_CONJUGATE_TOLERANCE;
+        assert_eq!(
+            root_validation_failure(10, &diag(0.0, 0.5 * tol, 0, 0.0)),
+            None
+        );
+        for (conj, unpaired) in [(2.0 * tol, 0), (0.0, 1), (f64::NAN, 0)] {
+            assert_eq!(
+                root_validation_failure(10, &diag(0.0, conj, unpaired, 0.0)),
+                Some(RootFailureReason::UnpairedConjugates),
+                "{conj} {unpaired}"
+            );
+        }
+        assert_eq!(
+            root_validation_failure(10, &diag(0.0, 0.0, 0, f64::INFINITY)),
+            Some(RootFailureReason::NonFiniteValidation)
+        );
+    }
+
+    #[test]
+    fn gaussian_window_values() {
+        // ((exp(-12 x^2) - e^-12) / (1 - e^-12)) over x in [-1, 1].
+        let w = gaussian_window(101);
+        assert_eq!(w[0], 0.0);
+        assert_eq!(w[100], 0.0);
+        assert_eq!(w[50], 1.0);
+        let e12 = (-12.0f64).exp();
+        let quarter = ((-3.0f64).exp() - e12) / (1.0 - e12);
+        assert!((w[25] - quarter).abs() < 1e-15 && (w[75] - quarter).abs() < 1e-15);
+        for i in 0..101 {
+            assert!((w[i] - w[100 - i]).abs() < 1e-15);
+        }
+    }
+
+    #[test]
+    fn burg_of_a_constant_is_the_first_difference_predictor() {
+        // x[n] = x[n-1] exactly: A(z) = 1 - z^-1, and the order-2 stage
+        // meets zero error energy.
+        let a = burg(&[0.3; 32], 2);
+        assert_eq!(a, vec![-1.0, 0.0]);
+        assert_eq!(burg(&[0.0; 16], 3), vec![0.0; 3]);
+        assert!(burg(&[1.0, 2.0], 0).is_empty());
+    }
+
+    #[test]
+    fn resampling_at_equal_rates_is_the_identity() {
+        let x: Vec<f64> = (0..500)
+            .map(|i| ((i * 7919) % 1013) as f64 / 1013.0 - 0.5)
+            .collect();
+        assert_eq!(resample(&x, 11000.0, 11000.0), x);
+        assert_eq!(resample(&x, 16000.0, 16000.0), x);
+    }
+
+    #[test]
+    fn decimal_rates_place_samples_as_the_generic_resampler() {
+        // A 0.6 Hz rate offset adds 4 ns per output sample.
+        let x: Vec<f64> = (0..20000)
+            .map(|i| (2.0 * std::f64::consts::PI * 1000.0 * i as f64 / 44100.0).sin())
+            .collect();
+        for (sr_in, sr_out) in [(44100.0, 11000.6), (44100.6, 11000.0)] {
+            let n_out = ((x.len() as f64) * sr_out / sr_in).floor() as usize;
+            let want =
+                resample_generic(&x, sr_in, sr_out, &Kernel::for_rates(sr_in, sr_out), 0.0, n_out);
+            let got = resample(&x, sr_in, sr_out);
+            assert_eq!(got.len(), want.len());
+            for (a, b) in got.iter().zip(&want) {
+                assert!((a - b).abs() < 1e-9, "{sr_in} -> {sr_out}: {a} vs {b}");
+            }
+        }
+    }
+
+    #[test]
+    fn resampling_can_start_between_input_samples() {
+        // Polyphase and generic path, up and down, before and after sample 0.
+        let tone = |i: f64| (2.0 * std::f64::consts::PI * 0.02 * i).sin();
+        let x: Vec<f64> = (0..6000).map(|i| tone(i as f64)).collect();
+        for (sr_in, sr_out) in [(44100.0, 11000.0), (44100.0, 11000.6), (8000.0, 11000.0)] {
+            for first in [-0.3, 1.7] {
+                let y = resample_from(&x, sr_in, sr_out, first, 1000);
+                for (k, v) in y.iter().enumerate().skip(400) {
+                    let want = tone(first + k as f64 * sr_in / sr_out);
+                    assert!((v - want).abs() < 2e-3, "{sr_out} {first} {k}: {v} vs {want}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn short_frames_on_the_default_grid_do_not_panic() {
+        // 0.4 ms window at 11 kHz: 9-sample frames against LPC order 10.
+        let s: Vec<f64> = (0..16000)
+            .map(|i| ((i * 7919) % 1013) as f64 / 1013.0 - 0.5)
+            .collect();
+        for params in [
+            FormantParams {
+                window_s: 0.0004,
+                ..Default::default()
+            },
+            FormantParams {
+                max_formants: 300,
+                ..Default::default()
+            },
+        ] {
+            let t = track_formants(&s, 16000, &params);
+            assert!(t.frames.iter().all(|f| f.formants_hz.is_empty()));
+        }
     }
 }
