@@ -5,6 +5,7 @@
 
 pub mod formant;
 pub mod intensity;
+mod interp;
 pub mod pitch;
 pub mod pitch_edits;
 pub mod quality;
@@ -15,12 +16,25 @@ pub mod textgrid;
 pub mod wav;
 pub mod waveform;
 
+/// `samples` with NaN and infinite values set to zero, borrowed when all are
+/// finite. One such sample would reach every frame through peaks and means.
+pub(crate) fn finite_samples(samples: &[f64]) -> std::borrow::Cow<'_, [f64]> {
+    if samples.iter().all(|x| x.is_finite()) {
+        std::borrow::Cow::Borrowed(samples)
+    } else {
+        samples
+            .iter()
+            .map(|&x| if x.is_finite() { x } else { 0.0 })
+            .collect()
+    }
+}
+
 /// Crate version reported to the app over the FFI bridge.
 pub fn core_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
-/// Toolchain proof function for the flutter_rust_bridge integration.
+/// Returns its input, to test the FFI bridge.
 pub fn echo(input: String) -> String {
     input
 }
@@ -39,7 +53,6 @@ mod tests {
         assert_eq!(core_version(), "0.1.0");
     }
 
-    /// End-to-end: synthesize a WAV in memory, parse it, run every analysis.
     #[test]
     fn wav_to_analyses_pipeline() {
         let sr = 44100u32;
@@ -59,7 +72,7 @@ mod tests {
         assert!((voiced[voiced.len() / 2] - 220.0).abs() < 0.5);
 
         let int = intensity::compute(&w.samples, w.sample_rate, &Default::default());
-        // 0.5 amplitude sine -> 20 log10(0.3536/2e-5) ≈ 84.95 dB.
+        // 20 log10(0.3536 / 2e-5) = 84.95 dB.
         assert!((int.db[int.db.len() / 2] - 84.95).abs() < 0.3);
 
         let sg = spectrogram::compute(&w.samples, w.sample_rate, &Default::default());

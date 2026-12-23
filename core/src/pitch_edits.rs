@@ -1,8 +1,5 @@
 //! Manual F0 corrections, stored beside a recording as
-//! `<stem>.pitchedits.csv`.
-//!
-//! The file records the corrected value of each edited frame, not the
-//! operation that produced it, so applying it needs no candidate list:
+//! `<stem>.pitchedits.csv`:
 //!
 //! ```text
 //! # openphon pitch edits 1; time_step_s=0.01; f0_min_hz=75; f0_max_hz=600
@@ -11,15 +8,15 @@
 //! 0.135000,0.000
 //! ```
 //!
-//! `f0_hz` 0 marks a frame set to unvoiced. Edits are tied to the pitch
-//! settings they were made at, because the frame grid and the candidates
-//! depend on them; [`PitchEdits::matches`] tells a caller whether they
-//! apply.
+//! `f0_hz` 0 marks a frame set to unvoiced. Edits apply only at the pitch
+//! settings they were made with ([`PitchEdits::matches`]).
 
 use crate::pitch::{F0Params, F0Track};
 
 const MAGIC: &str = "# openphon pitch edits 1";
 const HEADER: &str = "time_s,f0_hz";
+/// The file's times have six decimals.
+const TIME_TOLERANCE_S: f64 = 1e-6;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PitchEdits {
@@ -117,10 +114,9 @@ impl PitchEdits {
         s
     }
 
-    /// Overwrites the edited frames of `track`; returns a per-frame mask of
-    /// the frames an edit landed on. An edit lands on the frame whose centre
-    /// is within half a frame step of its time; edits outside the track are
-    /// ignored.
+    /// Overwrites the edited frames of `track` and returns a mask of them. An
+    /// edit lands on the frame whose centre is within half a step of its time,
+    /// the later of two equally near; edits outside the track are ignored.
     pub fn apply(&self, track: &mut F0Track) -> Vec<bool> {
         let n = track.times_s.len();
         let mut edited = vec![false; n];
@@ -133,12 +129,12 @@ impl PitchEdits {
             self.time_step_s
         };
         for (t, f) in self.times_s.iter().zip(&self.f0_hz) {
-            let i = ((t - track.times_s[0]) / step).round();
-            if i < 0.0 || i >= n as f64 {
+            let i = ((t - track.times_s[0] + TIME_TOLERANCE_S) / step + 0.5).floor();
+            if i < 0.0 || i > n as f64 {
                 continue;
             }
-            let i = i as usize;
-            if (track.times_s[i] - t).abs() <= 0.5 * step + 1e-9 {
+            let i = (i as usize).min(n - 1);
+            if (track.times_s[i] - t).abs() <= 0.5 * step + TIME_TOLERANCE_S {
                 track.f0_hz[i] = *f;
                 edited[i] = true;
             }
@@ -192,7 +188,7 @@ mod tests {
     }
 
     #[test]
-    fn apply_lands_on_the_nearest_frame_within_half_a_step() {
+    fn apply_lands_on_the_nearest_frame() {
         let mut track = F0Track {
             times_s: vec![0.1034, 0.1134, 0.1234, 0.1334, 0.1434],
             f0_hz: vec![100.0, 100.0, 100.0, 100.0, 100.0],
@@ -205,6 +201,45 @@ mod tests {
         let mask = e.apply(&mut track);
         assert_eq!(track.f0_hz, vec![100.0, 100.0, 200.0, 0.0, 100.0]);
         assert_eq!(mask, vec![false, false, true, true, false]);
+    }
+
+    #[test]
+    fn edits_half_a_step_early_land_correctly() {
+        // (first frame, step), as in app/test/pitch_edits_test.dart.
+        for (first, step) in [(0.014375, 0.002), (0.015375, 0.004), (1.214375, 0.002)] {
+            let n = 200;
+            let mut track = F0Track {
+                times_s: (0..n).map(|k| first + step * k as f64).collect(),
+                f0_hz: vec![100.0; n],
+            };
+            // Times pass through the file's six decimals.
+            let e = PitchEdits {
+                times_s: (0..n).map(|k| first + step * (k as f64 - 0.5)).collect(),
+                f0_hz: (0..n).map(|k| 200.0 + k as f64).collect(),
+                ..sample()
+            };
+            let e = PitchEdits::parse(&e.to_text()).unwrap();
+            let mask = e.apply(&mut track);
+            assert!(mask.iter().all(|&m| m), "{first} {step}: {mask:?}");
+            for (k, f) in track.f0_hz.iter().enumerate() {
+                assert_eq!(*f, 200.0 + k as f64, "{first} {step}, frame {k}");
+            }
+        }
+    }
+
+    #[test]
+    fn edit_just_past_the_last_frame_lands_on_it() {
+        let mut track = F0Track {
+            times_s: vec![0.014375, 0.016375, 0.018375],
+            f0_hz: vec![100.0; 3],
+        };
+        let at = |t: f64| PitchEdits {
+            times_s: vec![t],
+            f0_hz: vec![200.0],
+            ..sample()
+        };
+        assert_eq!(at(0.019375).apply(&mut track), [false, false, true]);
+        assert_eq!(at(0.01938).apply(&mut track), [false; 3]);
     }
 
     #[test]
