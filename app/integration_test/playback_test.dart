@@ -41,7 +41,7 @@ void main() {
       expect(service.position.value, paused,
           reason: 'position must not advance while paused');
 
-      // Play a bounded range: from 0.5 s until 1.0 s.
+      // From 0.5 s to 1.0 s.
       await service.play(
         from: const Duration(milliseconds: 500),
         until: const Duration(milliseconds: 1000),
@@ -54,7 +54,7 @@ void main() {
         closeTo(1000, 150),
       );
 
-      // Half speed: ~700 ms of wall clock advances the playhead ~350 ms.
+      // Half speed: 700 ms of wall clock are 350 ms of sound.
       await service.setRate(0.5);
       await service.play(from: Duration.zero);
       await Future<void>.delayed(const Duration(milliseconds: 700));
@@ -67,8 +67,7 @@ void main() {
       await service.pause();
       await service.setRate(1.0);
 
-      // Loop: a 0.3 s window is still playing after 1 s of wall clock,
-      // with the playhead inside the window.
+      // Loop of 0.3 s, still playing after 1 s.
       await service.play(
         from: const Duration(milliseconds: 500),
         until: const Duration(milliseconds: 800),

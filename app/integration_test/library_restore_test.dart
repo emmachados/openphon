@@ -72,6 +72,7 @@ Future<String> _measure(String wav, AnalysisSettings settings) async {
       timeStepS: settings.trackTimeStepS,
       maxFormants: settings.maxFormants,
       ceilingHz: settings.formantCeilingHz,
+      maxBandwidthHz: settings.formantMaxBandwidthHz,
     ),
   );
   expect(rows.fold<int>(0, (count, row) => count + row.f0EditedFrames), 2);
@@ -213,70 +214,87 @@ void main() {
     },
   );
 
-  testWidgets(
-    'native backup validation rejects malformed sources before publishing',
-    (tester) async {
-      final directory = await Directory.systemTemp.createTemp(
-        'openphon_native_backup_validation_',
+  testWidgets('a native backup leaves out what cannot be read', (tester) async {
+    final directory = await Directory.systemTemp.createTemp(
+      'openphon_native_backup_validation_',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final wav = File(p.join(directory.path, 'source.wav'));
+    final grid = File(p.join(directory.path, 'source.TextGrid'));
+    final pitch = File(p.join(directory.path, 'source.pitchedits.csv'));
+    final backup = File(p.join(directory.path, 'existing.zip'));
+    Future<List<LeftOut>> write({
+      String? gridPath,
+      String? editsPath,
+      int sampleRate = 16000,
+    }) => writeLibraryArchive(
+      output: backup,
+      items: [
+        BackupItem(
+          recording: Recording(
+            id: 1,
+            name: 'Damaged',
+            relativePath: 'source.wav',
+            createdAt: DateTime.utc(2026),
+            sampleRate: sampleRate,
+            channels: 1,
+            durationMs: 1000,
+          ),
+          wavPath: wav.path,
+          gridPath: gridPath,
+          editsPath: editsPath,
+          stem: 'source',
+        ),
+      ],
+      defaultSettings: const AnalysisSettings(),
+      softwareVersion: 'integration-test',
+      probeWav: _probeArchiveWav,
+      validateTextGrid: _validateArchiveTextGrid,
+      validatePitchEdits: _validateArchivePitchEdits,
+    );
+
+    await backup.writeAsString('earlier backup');
+    await wav.writeAsString('not a WAV');
+    await expectLater(
+      write(),
+      throwsA(
+        isA<LibraryArchiveException>()
+            .having((e) => e.problem, 'problem', ArchiveProblem.nothingReadable)
+            .having((e) => e.message, 'message', contains('Damaged')),
+      ),
+    );
+    expect(await backup.readAsString(), 'earlier backup');
+    expect(directory.listSync().whereType<Directory>(), isEmpty);
+
+    await wav.writeAsBytes(sineWav(freqHz: 220, sampleRate: 16000, seconds: 1));
+    await grid.writeAsString('not a TextGrid');
+    await pitch.writeAsString('not pitch corrections');
+    for (final (gridPath, editsPath, sampleRate, parts) in [
+      (grid.path, null, 16000, [BackupPart.textGrid]),
+      (null, pitch.path, 16000, [BackupPart.pitchEdits]),
+      // Wrong in the library entry, right in the file.
+      (null, null, 48000, <BackupPart>[]),
+    ]) {
+      final left = await write(
+        gridPath: gridPath,
+        editsPath: editsPath,
+        sampleRate: sampleRate,
       );
-      addTearDown(() => directory.delete(recursive: true));
-      final wav = File(p.join(directory.path, 'source.wav'));
-      final grid = File(p.join(directory.path, 'source.TextGrid'));
-      final pitch = File(p.join(directory.path, 'source.pitchedits.csv'));
-      final backup = File(p.join(directory.path, 'existing.zip'));
-      for (final problem in [
-        'WAV',
-        'TextGrid',
-        'pitch corrections',
-        'metadata',
-      ]) {
-        await wav.writeAsBytes(
-          sineWav(freqHz: 220, sampleRate: 16000, seconds: 1),
-        );
-        if (problem == 'WAV') await wav.writeAsString('not a WAV');
-        if (problem == 'TextGrid') await grid.writeAsString('not a TextGrid');
-        if (problem == 'pitch corrections') {
-          await pitch.writeAsString('not pitch corrections');
-        }
-        await backup.writeAsString('preserve earlier backup');
-        final recording = Recording(
-          id: 1,
-          name: 'Rejected $problem',
-          relativePath: 'source.wav',
-          createdAt: DateTime.utc(2026),
-          sampleRate: problem == 'metadata' ? 48000 : 16000,
-          channels: 1,
-          durationMs: 1000,
-        );
-        await expectLater(
-          writeLibraryArchive(
-            output: backup,
-            items: [
-              BackupItem(
-                recording: recording,
-                wavPath: wav.path,
-                gridPath: problem == 'TextGrid' ? grid.path : null,
-                editsPath: problem == 'pitch corrections' ? pitch.path : null,
-                stem: 'source',
-              ),
-            ],
-            defaultSettings: const AnalysisSettings(),
-            softwareVersion: 'integration-test',
-            probeWav: _probeArchiveWav,
-            validateTextGrid: _validateArchiveTextGrid,
-            validatePitchEdits: _validateArchivePitchEdits,
-          ),
-          throwsA(
-            isA<FormatException>().having(
-              (error) => error.message,
-              'recording-specific validation error',
-              contains(recording.name),
-            ),
-          ),
-        );
-        expect(await backup.readAsString(), 'preserve earlier backup');
-        expect(directory.listSync().whereType<Directory>(), isEmpty);
-      }
-    },
-  );
+      expect(left.map((e) => e.part), parts);
+      expect(left.every((e) => '${e.error}'.contains('Damaged')), isTrue);
+      final saved = await validateLibraryArchive(
+        input: backup,
+        temporaryDirectory: directory,
+        probeWav: _probeArchiveWav,
+        validateTextGrid: _validateArchiveTextGrid,
+        validatePitchEdits: _validateArchivePitchEdits,
+      );
+      final recording = saved.recordings.single;
+      expect(recording.sampleRate, 16000);
+      expect(recording.textGrid, isNull);
+      expect(recording.pitchEdits, isNull);
+      await saved.dispose();
+    }
+    expect(directory.listSync().whereType<Directory>(), isEmpty);
+  });
 }

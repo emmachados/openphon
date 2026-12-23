@@ -14,6 +14,8 @@ import 'package:openphon/src/data/database.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:record_platform_interface/record_platform_interface.dart';
 
+import 'support/fake_platforms.dart' show chooseShare;
+
 class _Directories extends PathProviderPlatform {
   _Directories(this.path);
   final String path;
@@ -41,6 +43,11 @@ class _UnavailablePicker extends FileSelectorPlatform {
   }) async => throw PlatformException(code: 'provider_unavailable');
 }
 
+List<String> _contents(Map<Object?, Object?> shared) => [
+  for (final path in shared['paths'] as List)
+    File(path as String).readAsStringSync(),
+];
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tmp;
@@ -49,6 +56,9 @@ void main() {
   late RecordPlatform originalRecorder;
   late FileSelectorPlatform originalPicker;
   const shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
+
+  /// Contents of the shared files.
+  late List<String> contents;
 
   setUp(() async {
     tmp = await Directory.systemTemp.createTemp('openphon_home_test_');
@@ -80,7 +90,9 @@ void main() {
       final shared = Completer<Map<Object?, Object?>>();
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(shareChannel, (call) async {
-            shared.complete(call.arguments as Map<Object?, Object?>);
+            final arguments = call.arguments as Map<Object?, Object?>;
+            contents = _contents(arguments);
+            shared.complete(arguments);
             return 'dev.fluttercommunity.plus/share/unavailable';
           });
       await tester.runAsync(() async {
@@ -104,6 +116,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Export WAV + TextGrid…'));
       await tester.pumpAndSettle();
+      if (platform == TargetPlatform.android) await chooseShare(tester);
       for (var i = 0; i < 100 && !shared.isCompleted; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 10)),
@@ -124,8 +137,7 @@ void main() {
       expect(paths, hasLength(2));
       expect(paths[0], endsWith('/Take 10-30.wav'));
       expect(paths[1], endsWith('/Take 10-30.TextGrid'));
-      expect(File(paths[0]).readAsStringSync(), 'audio');
-      expect(File(paths[1]).readAsStringSync(), 'grid');
+      expect(contents, ['audio', 'grid']);
       expect(arguments['originWidth'], greaterThan(0));
       expect(arguments['originHeight'], greaterThan(0));
       expect(tester.takeException(), isNull);
@@ -173,7 +185,9 @@ void main() {
     final shared = Completer<Map<Object?, Object?>>();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(shareChannel, (call) async {
-          shared.complete(call.arguments as Map<Object?, Object?>);
+          final arguments = call.arguments as Map<Object?, Object?>;
+          contents = _contents(arguments);
+          shared.complete(arguments);
           return 'dev.fluttercommunity.plus/share/unavailable';
         });
     await tester.runAsync(() async {
@@ -228,6 +242,7 @@ void main() {
       findsOneWidget,
     );
     await tester.tap(find.text('Export results'));
+    await chooseShare(tester);
     for (var i = 0; i < 100 && !shared.isCompleted; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
@@ -239,11 +254,7 @@ void main() {
     final paths = (arguments['paths'] as List).cast<String>();
     expect(paths, hasLength(2));
     final metadata =
-        jsonDecode(
-              File(
-                paths.singleWhere((path) => path.endsWith('.json')),
-              ).readAsStringSync(),
-            )
+        jsonDecode(contents[paths.indexWhere((path) => path.endsWith('.json'))])
             as Map<String, dynamic>;
     final records = (metadata['recordings'] as List)
         .cast<Map<String, dynamic>>();

@@ -18,8 +18,7 @@ class _Directories extends PathProviderPlatform {
   Future<String> getApplicationSupportPath() async => path;
 }
 
-/// Resolve the controller's source path normally without loading a native
-/// sound. The injected track loader supplies the analysis used by these tests.
+/// The controller finds the WAV; the native sound is not available.
 class _UnavailableSound extends RustLibApi {
   @override
   Future<rust.Sound> crateApiCoreSoundLoad({required String path}) async =>

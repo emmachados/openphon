@@ -15,8 +15,8 @@ void main() {
     ],
   );
 
-  // 10 ms grid; F0 200 Hz inside [0.2, 0.6), unvoiced elsewhere;
-  // intensity 60 dB everywhere; F1/F2 constant.
+  // Frames of 10 ms: F0 200 Hz in [0.2, 0.6), unvoiced elsewhere; intensity
+  // 60 dB; F1 and F2 constant.
   final times = Float64List.fromList([for (var i = 0; i < 100; i++) i / 100]);
   final f0 = rust.F0TrackData(
     timesS: times,
@@ -55,12 +55,32 @@ void main() {
     expect(a.f0Frames, 40);
     expect(a.voicedF0Frames, 40);
     expect(a.intensityFrames, 40);
-    // Interval b has F0 samples but no voiced frames.
+    // Interval b has no voiced frames.
     expect(rows[1].meanF0Hz, isNull);
     expect(rows[1].medianF0Hz, isNull);
     expect(rows[1].f0Frames, 40);
     expect(rows[1].voicedF0Frames, 0);
     expect(rows[1].meanIntensityDb, closeTo(60.0, 1e-9));
+  });
+
+  test('digital silence is left out of the mean intensity', () {
+    // Same values as in cli/src/measure.rs.
+    final rows = measureIntervals(
+      const IntervalTierModel(
+        name: 'v',
+        intervals: [Interval(0, 1, 'v'), Interval(0.25, 0.35, 's')],
+      ),
+      intensity: rust.IntensityTrackData(
+        timesS: Float64List.fromList([for (var i = 0; i < 10; i++) i / 10]),
+        db: Float64List.fromList([
+          for (var i = 0; i < 10; i++) i == 3 ? -300.0 : 60.0,
+        ]),
+      ),
+    );
+    expect(rows[0].meanIntensityDb, closeTo(60, 1e-9));
+    expect(rows[0].intensityFrames, 9);
+    expect(rows[1].meanIntensityDb, isNull);
+    expect(rows[1].intensityFrames, 0);
   });
 
   test('includeEmpty adds the unlabelled interval', () {

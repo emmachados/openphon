@@ -9,26 +9,25 @@ import '../analysis/analysis_settings.dart';
 import '../analysis/view_prefs.dart';
 import '../audio/recorder_service.dart' show RecordingOptions, libraryRoot;
 
-/// App-level preferences, persisted as a small JSON file in the app support
-/// directory (`prefs.json`). Deliberately not in the drift database: these
-/// are not per-recording rows and a flat file needs no schema migrations.
+/// App preferences, kept in `prefs.json` in the app support directory.
 class AppPrefs extends ChangeNotifier {
   AppPrefs({this.fileOverride});
 
-  /// Test seam: bypasses the platform support directory.
+  /// Used in tests in place of the support directory.
   final File? fileOverride;
 
   ThemeMode themeMode = ThemeMode.system;
 
-  /// Analysis defaults applied to recordings that have no stored settings
-  /// yet; null means the built-in [AnalysisSettings] defaults.
+  /// Language code of the interface; null follows the device.
+  String? language;
+
+  static const languages = ['en', 'es'];
+
+  /// Settings for recordings without their own; null = the built-in ones.
   AnalysisSettings? defaultAnalysisSettings;
 
-  /// Display preferences for the analysis view (layer visibility, track
-  /// colors, mark scale).
   ViewPrefs viewPrefs = const ViewPrefs();
 
-  /// Capture parameters for new recordings.
   RecordingOptions recordingOptions = const RecordingOptions();
 
   Future<File> _file() async =>
@@ -46,7 +45,7 @@ class AppPrefs extends ChangeNotifier {
     ThemeMode.system => 'system',
   };
 
-  /// Loads preferences; missing or corrupt files leave the defaults.
+  /// Missing or corrupt files leave the defaults.
   Future<void> load() async {
     try {
       final file = await _file();
@@ -54,6 +53,8 @@ class AppPrefs extends ChangeNotifier {
       final map = jsonDecode(await file.readAsString());
       if (map is! Map<String, dynamic>) return;
       themeMode = _parseTheme(map['themeMode']);
+      final lang = map['language'];
+      language = languages.contains(lang) ? lang as String : null;
       final defaults = map['defaultAnalysisSettings'];
       defaultAnalysisSettings = defaults is String
           ? AnalysisSettings.fromJson(defaults)
@@ -68,31 +69,47 @@ class AppPrefs extends ChangeNotifier {
           : const RecordingOptions();
       notifyListeners();
     } catch (_) {
-      // Preferences are best-effort; the app must still start.
+      // The app must still start.
     }
   }
 
-  Future<void> _save() async {
+  Future<void> _saving = Future.value();
+
+  /// One write at a time, each by renaming a complete copy.
+  Future<void> _save() => _saving = _saving.then((_) => _write());
+
+  Future<void> _write() async {
     try {
       final file = await _file();
-      await file.writeAsString(
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(
         jsonEncode({
           'themeMode': _themeName(themeMode),
+          'language': ?language,
           if (defaultAnalysisSettings != null)
             'defaultAnalysisSettings': defaultAnalysisSettings!.toJson(),
           if (viewPrefs != const ViewPrefs()) 'viewPrefs': viewPrefs.toMap(),
           if (recordingOptions != const RecordingOptions())
             'recordingOptions': recordingOptions.toMap(),
         }),
+        flush: true,
       );
+      await tmp.rename(file.path);
     } catch (_) {
-      // Losing a preference write is not worth surfacing.
+      // A lost preference is not reported.
     }
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
     if (mode == themeMode) return;
     themeMode = mode;
+    notifyListeners();
+    await _save();
+  }
+
+  Future<void> setLanguage(String? code) async {
+    if (code == language) return;
+    language = code;
     notifyListeners();
     await _save();
   }

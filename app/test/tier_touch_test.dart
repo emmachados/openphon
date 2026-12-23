@@ -1,6 +1,8 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart' hide Interval;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openphon/l10n/app_localizations_en.dart';
+import 'package:openphon/l10n/app_localizations_es.dart';
 import 'package:openphon/l10n/app_localizations.dart';
 import 'package:openphon/src/analysis/analysis_controller.dart';
 import 'package:openphon/src/annotation/annotation_editor.dart';
@@ -45,7 +47,7 @@ Future<void> _pump(WidgetTester tester, AnalysisController c) async {
       home: Scaffold(
         body: Center(
           child: SizedBox(
-            // Plot width = 400: with the 1 s viewport, 1 px = 2.5 ms.
+            // A plot of 400 px for 1 s: 2.5 ms per px.
             width: kFreqAxisWidth + 400,
             child: TierView(controller: c),
           ),
@@ -57,8 +59,9 @@ Future<void> _pump(WidgetTester tester, AnalysisController c) async {
 
 void main() {
   test('drag time label formats with ms precision', () {
-    expect(dragTimeLabel(0.5), '0.500 s');
-    expect(dragTimeLabel(12.3456), '12.346 s');
+    expect(dragTimeLabel(0.5, AppLocalizationsEn()), '0.500 s');
+    expect(dragTimeLabel(12.3456, AppLocalizationsEn()), '12.346 s');
+    expect(dragTimeLabel(12.3456, AppLocalizationsEs()), '12,346 s');
   });
 
   testWidgets('dragging a boundary shows the floating time label', (
@@ -76,17 +79,15 @@ void main() {
     await gesture.moveBy(const Offset(60, 0));
     await tester.pump();
     expect(c.annotationDrag, isNotNull);
-    // The painter draws (not a widget); assert the drag preview time that
-    // feeds the label instead of scraping the canvas.
+    // The time of the painted label.
     expect(c.annotationDrag!.timeS, closeTo(0.65, 0.02));
     await gesture.up();
     await tester.pump();
     expect(c.annotationDrag, isNull);
   });
 
-  // The interior boundary at t=0.5 paints at x = kFreqAxisWidth + 200.
-  // A tap 18 px away is outside the 8 px mouse slop but inside the 24 px
-  // finger slop, so the pointer kind decides whether it hits.
+  // The boundary at 0.5 s is at x = kFreqAxisWidth + 200. A tap 18 px away is
+  // outside the 8 px of the mouse and inside the 24 px of a finger.
   testWidgets('finger taps get a wider boundary hit slop than mouse', (
     tester,
   ) async {
@@ -96,10 +97,10 @@ void main() {
     final nearBoundary = strip + Offset(kFreqAxisWidth + 200 + 18, 10);
 
     await tester.tapAt(nearBoundary, kind: PointerDeviceKind.mouse);
-    // Past the double-tap window so the single tap resolves.
+    // Past the double-tap window.
     await tester.pump(const Duration(milliseconds: 400));
     expect(c.annotationHit, isNull);
-    expect(c.selection, isNotNull); // selected the interval instead
+    expect(c.selection, isNotNull);
 
     await tester.tapAt(nearBoundary, kind: PointerDeviceKind.touch);
     await tester.pump(const Duration(milliseconds: 400));

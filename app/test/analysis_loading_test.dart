@@ -105,26 +105,23 @@ void main() {
     },
   );
 
-  test(
-    'old results cannot replace a newer track or its pitch-edit settings',
-    () async {
-      final loader = _Loader();
-      final c = AnalysisController(recording, trackLoader: loader);
-      addTearDown(c.dispose);
-      final first = c.loadTracks();
-      final next = c.applySettings(c.settings.copyWith(pitchFloorHz: 100));
-      expect(loader.requests.map((r) => r.settings.pitchFloorHz), [75, 100]);
-      loader.requests.last.result.complete(pitch(220));
-      await next;
-      expect(c.f0Track!.f0Hz, [220]);
-      expect(c.pitchEditor!.floorHz, 100);
-      loader.requests.first.result.complete(pitch(110));
-      await first;
-      expect(c.f0Track!.f0Hz, [220]);
-      expect(c.pitchEditor!.floorHz, 100);
-      expect(c.measurementsReady, isTrue);
-    },
-  );
+  test('old results cannot replace a newer track', () async {
+    final loader = _Loader();
+    final c = AnalysisController(recording, trackLoader: loader);
+    addTearDown(c.dispose);
+    final first = c.loadTracks();
+    final next = c.applySettings(c.settings.copyWith(pitchFloorHz: 100));
+    expect(loader.requests.map((r) => r.settings.pitchFloorHz), [75, 100]);
+    loader.requests.last.result.complete(pitch(220));
+    await next;
+    expect(c.f0Track!.f0Hz, [220]);
+    expect(c.pitchEditor!.floorHz, 100);
+    loader.requests.first.result.complete(pitch(110));
+    await first;
+    expect(c.f0Track!.f0Hz, [220]);
+    expect(c.pitchEditor!.floorHz, 100);
+    expect(c.measurementsReady, isTrue);
+  });
 
   test(
     'superseded errors cannot mark a successful current analysis failed',
@@ -172,37 +169,34 @@ void main() {
     },
   );
 
-  test(
-    'settings writes are ordered and a failed write can be retried',
-    () async {
-      final pending = Completer<void>();
-      final written = <AnalysisSettings>[];
-      var fail = false;
-      final c = AnalysisController(
-        recording,
-        onSaveSettings: (id, json) async {
-          written.add(AnalysisSettings.fromJson(json));
-          if (written.length == 1) await pending.future;
-          if (fail) throw StateError('storage full');
-        },
-      );
-      addTearDown(c.dispose);
-      final first = c.applySettings(c.settings.copyWith(pitchFloorHz: 100));
-      final second = c.applySettings(c.settings.copyWith(pitchFloorHz: 120));
-      await Future<void>.delayed(Duration.zero);
-      expect(written.map((s) => s.pitchFloorHz), [100]);
-      pending.complete();
-      await Future.wait([first, second]);
-      expect(written.map((s) => s.pitchFloorHz), [100, 120]);
-      fail = true;
-      await c.applySettings(c.settings.copyWith(pitchFloorHz: 140));
-      expect(c.settingsSaveError.toString(), contains('storage full'));
-      fail = false;
-      await c.retrySettingsSave();
-      expect(c.settingsSaveError, isNull);
-      expect(written.last.pitchFloorHz, 140);
-    },
-  );
+  test('settings are written in order and can be retried', () async {
+    final pending = Completer<void>();
+    final written = <AnalysisSettings>[];
+    var fail = false;
+    final c = AnalysisController(
+      recording,
+      onSaveSettings: (id, json) async {
+        written.add(AnalysisSettings.fromJson(json));
+        if (written.length == 1) await pending.future;
+        if (fail) throw StateError('storage full');
+      },
+    );
+    addTearDown(c.dispose);
+    final first = c.applySettings(c.settings.copyWith(pitchFloorHz: 100));
+    final second = c.applySettings(c.settings.copyWith(pitchFloorHz: 120));
+    await Future<void>.delayed(Duration.zero);
+    expect(written.map((s) => s.pitchFloorHz), [100]);
+    pending.complete();
+    await Future.wait([first, second]);
+    expect(written.map((s) => s.pitchFloorHz), [100, 120]);
+    fail = true;
+    await c.applySettings(c.settings.copyWith(pitchFloorHz: 140));
+    expect(c.settingsSaveError.toString(), contains('storage full'));
+    fail = false;
+    await c.retrySettingsSave();
+    expect(c.settingsSaveError, isNull);
+    expect(written.last.pitchFloorHz, 140);
+  });
 
   test('invalid settings never reach the analysis source', () async {
     final loader = _Loader();

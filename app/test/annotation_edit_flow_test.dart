@@ -49,19 +49,18 @@ void main() {
     expect(c.annotationHit!.index, 1);
     c.updateAnnotationDrag(0.8);
     expect(c.annotationDrag!.timeS, 0.8);
-    // Document unchanged while previewing.
     expect(_seg(c).intervals[0].xmax, 0.5);
     c.updateAnnotationDrag(0.9);
     c.endAnnotationDrag();
     expect(c.annotationDrag, isNull);
     expect(_seg(c).intervals[0].xmax, 0.9);
-    // The whole drag is exactly one undo step.
+    // One undo step.
     expect(c.annotationUndo(), isTrue);
     expect(_seg(c).intervals[0].xmax, 0.5);
     expect(c.annotation!.canUndo, isFalse);
   });
 
-  test('drag snaps to other tiers within tolerance and clamps at neighbors', () {
+  test('drag snaps to other tiers and clamps', () {
     final c = _controller();
     c.startAnnotationDrag(0, 1, isPoint: false);
     c.updateAnnotationDrag(1.19, snapTolS: 0.05);
@@ -69,9 +68,9 @@ void main() {
     c.updateAnnotationDrag(1.19, snapTolS: 0.001);
     expect(c.annotationDrag!.timeS, 1.19); // outside snap tolerance
     c.updateAnnotationDrag(5.0);
-    expect(c.annotationDrag!.timeS, lessThan(2.0)); // clamped inside neighbor
+    expect(c.annotationDrag!.timeS, lessThan(2.0)); // clamped at the neighbor
     c.endAnnotationDrag(commit: false);
-    expect(_seg(c).intervals[0].xmax, 0.5); // cancel leaves the doc alone
+    expect(_seg(c).intervals[0].xmax, 0.5); // cancelled
     expect(c.annotation!.canUndo, isFalse);
   });
 
@@ -89,7 +88,6 @@ void main() {
     c.cursorTimeS = 1.0;
     expect(c.annotationInsertAtCursor(), isTrue);
     expect(_seg(c).intervals.length, 3);
-    // Select the new boundary by tapping near it, then delete it.
     c.annotationTap(0, 1.001, tolS: 0.05);
     expect(c.annotationHit!.index, 2);
     expect(c.annotationDeleteHit(), isTrue);
@@ -98,7 +96,7 @@ void main() {
     expect(c.annotationDeleteHit(), isFalse); // nothing selected
   });
 
-  test('insert at cursor adds an empty point on a point tier', () {
+  test('insert at cursor on a point tier', () {
     final c = _controller();
     c.activeTier = 1;
     c.cursorTimeS = 0.3;

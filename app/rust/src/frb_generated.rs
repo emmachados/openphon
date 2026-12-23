@@ -397,6 +397,7 @@ fn wire__crate__api__core__Sound_formants_impl(
             let api_time_step_s = <f64>::sse_decode(&mut deserializer);
             let api_max_formants = <u32>::sse_decode(&mut deserializer);
             let api_ceiling_hz = <f64>::sse_decode(&mut deserializer);
+            let api_max_bandwidth_hz = <Option<f64>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, ()>((move || {
@@ -419,6 +420,7 @@ fn wire__crate__api__core__Sound_formants_impl(
                         api_time_step_s,
                         api_max_formants,
                         api_ceiling_hz,
+                        api_max_bandwidth_hz,
                     ))?;
                     Ok(output_ok)
                 })())
@@ -855,6 +857,7 @@ fn wire__crate__api__core__formant_track_impl(
             let api_time_step_s = <f64>::sse_decode(&mut deserializer);
             let api_max_formants = <u32>::sse_decode(&mut deserializer);
             let api_ceiling_hz = <f64>::sse_decode(&mut deserializer);
+            let api_max_bandwidth_hz = <Option<f64>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
@@ -863,6 +866,7 @@ fn wire__crate__api__core__formant_track_impl(
                         api_time_step_s,
                         api_max_formants,
                         api_ceiling_hz,
+                        api_max_bandwidth_hz,
                     )?;
                     Ok(output_ok)
                 })())

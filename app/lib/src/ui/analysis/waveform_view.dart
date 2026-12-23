@@ -6,10 +6,8 @@ import 'package:flutter/scheduler.dart';
 import '../../analysis/analysis_controller.dart';
 import '../../analysis/viewport_math.dart';
 
-/// Waveform strip: min/max envelope of the visible range, with the
-/// playback cursor on top. The envelope is fetched at one bucket per
-/// pixel for the settled viewport; while panning/zooming the last slice
-/// is stretched into place.
+/// Min/max envelope of the visible range, one bucket per pixel. While the view
+/// moves, the last one is stretched into place.
 class WaveformView extends StatelessWidget {
   const WaveformView({super.key, required this.controller});
 
@@ -83,7 +81,7 @@ class _WaveformPainter extends CustomPainter {
       ..color = color
       ..strokeWidth = 1;
     final bucketDur = (env.t1 - env.t0) / n;
-    // Half the strip height for full scale, tiny floor so silence shows.
+    // Full scale leaves a margin of 5%.
     final yScale = midY * 0.95;
     for (var i = 0; i < n; i++) {
       final t = env.t0 + (i + 0.5) * bucketDur;

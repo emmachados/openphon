@@ -42,7 +42,6 @@ void main() {
     );
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    // Copy is disabled until the report lands.
     expect(
       tester.widget<TextButton>(find.widgetWithText(TextButton, 'Copy'))
           .onPressed,
@@ -61,7 +60,6 @@ void main() {
     expect(find.text('182.4 Hz'), findsOneWidget); // median F0
     expect(find.text('184.2 Hz'), findsOneWidget); // mean F0
     expect(find.text('12.1 Hz'), findsOneWidget); // F0 SD
-    // Nothing was sparse, so no hint.
     expect(find.textContaining('sustained voiced'), findsNothing);
   });
 

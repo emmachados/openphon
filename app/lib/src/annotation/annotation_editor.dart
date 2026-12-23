@@ -1,18 +1,11 @@
 import 'annotation_model.dart';
 
-/// UI-agnostic editing engine over an immutable [AnnotationDoc].
-///
-/// Every operation validates its inputs and returns `true` only if the
-/// document changed; failed operations leave document and history untouched.
-/// Undo/redo is snapshot-based (cheap because the model is immutable and
-/// unchanged tiers are shared between snapshots). Pure Dart on purpose:
-/// mouse, touch, and tests all drive the same engine.
+/// Editing operations on an immutable [AnnotationDoc], with undo and redo by
+/// snapshot. Each returns true only if the document changed.
 class AnnotationEditor {
   AnnotationEditor(AnnotationDoc doc) : _doc = doc, _savedDoc = doc;
 
-  /// An editor whose document does not exist on disk yet ("New TextGrid"):
-  /// starts dirty so the UI prompts a save. Implemented by giving the saved
-  /// snapshot a distinct identity (dirty is identity-based).
+  /// For a document that is not on disk yet: starts dirty.
   AnnotationEditor.unsaved(AnnotationDoc doc)
     : _doc = doc,
       _savedDoc = AnnotationDoc(
@@ -24,7 +17,6 @@ class AnnotationEditor {
   /// Shortest interval an edit may produce.
   static const double minIntervalS = 1e-4;
 
-  /// Undo depth cap.
   static const int maxUndo = 200;
 
   AnnotationDoc _doc;
@@ -36,13 +28,13 @@ class AnnotationEditor {
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
 
-  /// True when the current document differs from the last saved/loaded one.
-  /// Identity comparison is sound because the model is immutable.
+  /// Whether the document differs from the last one saved or loaded.
+  /// Documents are immutable: identity is enough.
   bool get dirty => !identical(_doc, _savedDoc);
 
   void markSaved([AnnotationDoc? saved]) => _savedDoc = saved ?? _doc;
 
-  /// Replaces the document and clears history (load / import / new).
+  /// Replaces the document and clears the history.
   void replace(AnnotationDoc doc) {
     _doc = doc;
     _savedDoc = doc;
@@ -84,9 +76,8 @@ class AnnotationEditor {
     return t is PointTierModel ? t : null;
   }
 
-  /// Moves interior boundary [boundary] (1..n-1, the shared edge between
-  /// intervals boundary-1 and boundary) to [t], clamped so both neighbors
-  /// keep at least [minIntervalS].
+  /// Moves boundary [boundary] (1..n-1, between intervals boundary-1 and
+  /// boundary) to [t]. Both neighbors keep at least [minIntervalS].
   bool moveBoundary(int tier, int boundary, double t) {
     final it = _intervalTier(tier);
     if (it == null) return false;
@@ -109,8 +100,7 @@ class AnnotationEditor {
     );
   }
 
-  /// Splits the interval containing [t]. The existing label stays with the
-  /// left part (Praat behavior); the right part starts empty.
+  /// Splits the interval at [t]. The left part keeps the label, as in Praat.
   bool insertBoundary(int tier, double t) {
     final it = _intervalTier(tier);
     if (it == null) return false;
@@ -129,8 +119,7 @@ class AnnotationEditor {
     );
   }
 
-  /// Removes interior boundary [boundary], merging its two intervals.
-  /// Non-empty labels are joined with a space.
+  /// Merges the intervals around [boundary]; a space joins their labels.
   bool removeBoundary(int tier, int boundary) {
     final it = _intervalTier(tier);
     if (it == null) return false;
@@ -164,8 +153,7 @@ class AnnotationEditor {
     );
   }
 
-  /// Adds a point at [t]. Fails if [t] is out of range or within
-  /// [minIntervalS] of an existing point (coincident points are invalid).
+  /// Fails out of range or within [minIntervalS] of another point.
   bool addPoint(int tier, double t, String mark) {
     final pt = _pointTier(tier);
     if (pt == null || t < _doc.xmin || t > _doc.xmax) return false;
@@ -192,8 +180,7 @@ class AnnotationEditor {
     );
   }
 
-  /// Moves point [index] to [t], clamped inside the document range and
-  /// stopped [minIntervalS] short of its neighbors.
+  /// Moves point [index] to [t], at least [minIntervalS] from its neighbors.
   bool movePoint(int tier, int index, double t) {
     final pt = _pointTier(tier);
     if (pt == null || index < 0 || index >= pt.points.length) return false;

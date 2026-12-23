@@ -11,7 +11,7 @@ Future<void> _enter(WidgetTester tester, String label, String text) async {
 }
 
 void main() {
-  testWidgets('applied values round-trip with clamping', (tester) async {
+  testWidgets('applied values round-trip', (tester) async {
     AnalysisSettings? result;
     await tester.pumpWidget(
       MaterialApp(
@@ -38,15 +38,13 @@ void main() {
     await tester.pumpAndSettle();
 
     await _enter(tester, 'Min time step', '5');
-    // Out of range: must clamp to the 100 ms ceiling.
-    await _enter(tester, 'Time step', '900');
+    await _enter(tester, 'Time step', '100');
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
 
     expect(result, isNotNull);
     expect(result!.spectrogramMinTimeStepS, closeTo(0.005, 1e-9));
     expect(result!.trackTimeStepS, closeTo(0.1, 1e-9));
-    // Untouched fields keep their defaults.
     expect(result!.pitchFloorHz, 75);
   });
 
@@ -85,8 +83,7 @@ void main() {
 
     expect(result!.pitchFloorHz, 150);
     expect(result!.pitchCeilingHz, 800);
-    expect(result!.formantCeilingHz, 8000);
-    // Presets leave unrelated fields alone.
+    expect(result!.formantCeilingHz, 5500);
     expect(result!.spectrogramMaxFreqHz, 5000);
   });
 }

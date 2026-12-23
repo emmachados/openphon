@@ -1,5 +1,9 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+
+import '../audio/recorder_service.dart' show libraryRoot;
 
 part 'database.g.dart';
 
@@ -7,8 +11,8 @@ class Recordings extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get name => text()();
 
-  /// Path of the WAV file, relative to the app documents directory so the
-  /// library survives container moves on iOS.
+  /// Path of the WAV file, relative to [libraryRoot] (the application-support
+  /// directory) so the library survives container moves on iOS.
   TextColumn get relativePath => text()();
   DateTimeColumn get createdAt => dateTime()();
   IntColumn get durationMs => integer().nullable()();
@@ -21,9 +25,20 @@ class Recordings extends Table {
 
 @DriftDatabase(tables: [Recordings])
 class AppDatabase extends _$AppDatabase {
-  AppDatabase() : super(driftDatabase(name: 'openphon'));
+  /// Opens `openphon.sqlite` in [directory], by default [libraryRoot].
+  AppDatabase({Directory? directory})
+    : super(
+        driftDatabase(
+          name: 'openphon',
+          native: DriftNativeOptions(
+            databaseDirectory: directory == null
+                ? libraryRoot
+                : () async => directory,
+          ),
+        ),
+      );
 
-  /// In-memory or otherwise injected executor for tests.
+  /// For tests.
   AppDatabase.forTesting(super.e);
 
   @override

@@ -2,12 +2,10 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-/// Cheap, partial WAV reading for library thumbnails: a RIFF chunk walk to
-/// find `fmt ` and `data` (imported files may carry LIST/fact/etc. chunks —
-/// never assume the canonical 44-byte header), then a decimated envelope
-/// from a handful of seek-reads. ~30 KB of I/O per file, no full decode,
-/// no bridge call. Returns null on anything it cannot read; callers fall
-/// back to a generic icon.
+import '../data/wav_import.dart' show WavProbe;
+
+/// Waveform for library thumbnails, from about 30 KB of small reads. Null when
+/// the file cannot be read.
 Future<List<double>?> wavEnvelopePeek(String path, {int buckets = 60}) async {
   RandomAccessFile? raf;
   try {
@@ -15,12 +13,7 @@ Future<List<double>?> wavEnvelopePeek(String path, {int buckets = 60}) async {
     final header = await _findChunks(raf);
     if (header == null) return null;
     final (fmt, dataStart, dataLen) = header;
-    // Same encodings the Rust reader accepts: 16/24/32-bit PCM, 32 float.
-    final supported = switch ((fmt.formatTag, fmt.bitsPerSample)) {
-      (1, 16) || (1, 24) || (1, 32) || (3, 32) => true,
-      _ => false,
-    };
-    if (!supported) return null;
+    if (!_supported(fmt)) return null;
     final bytesPerSample = fmt.bitsPerSample ~/ 8;
     final bytesPerFrame = bytesPerSample * fmt.channels;
     final frames = dataLen ~/ bytesPerFrame;
@@ -36,21 +29,20 @@ Future<List<double>?> wavEnvelopePeek(String path, {int buckets = 60}) async {
       final bytes = await raf.read(n * bytesPerFrame);
       final bd = ByteData.sublistView(bytes);
       var peak = 0.0;
-      // First channel only; a thumbnail does not need the downmix.
+      // First channel only.
       for (var off = 0;
           off + bytesPerSample <= bytes.length;
           off += bytesPerFrame) {
         final v = switch ((fmt.formatTag, fmt.bitsPerSample)) {
           (1, 16) => bd.getInt16(off, Endian.little) / 32768.0,
-          // Dart ints are 64-bit: sign-extend 24-bit two's complement
-          // explicitly (a shift round-trip does not).
+          // Dart ints have 64 bits: 24-bit samples need sign extension.
           (1, 24) => _i24(bytes, off) / 8388608.0,
           (1, 32) => bd.getInt32(off, Endian.little) / 2147483648.0,
           _ => bd.getFloat32(off, Endian.little),
         }.abs();
         if (v > peak) peak = v;
       }
-      // Float files may exceed full scale; the thumbnail stays in [0, 1].
+      // Float files may exceed full scale.
       out[b] = math.min(1.0, peak);
     }
     return out;
@@ -67,15 +59,48 @@ int _i24(Uint8List b, int off) {
 }
 
 class _Fmt {
-  const _Fmt(this.formatTag, this.channels, this.bitsPerSample);
+  const _Fmt(
+    this.formatTag,
+    this.channels,
+    this.sampleRate,
+    this.bitsPerSample,
+  );
   final int formatTag;
   final int channels;
+  final int sampleRate;
   final int bitsPerSample;
 }
 
-/// Walks the RIFF chunk list; returns the fmt fields plus the data chunk's
-/// file offset and byte length (clamped to what the file actually holds —
-/// recorders on several platforms leave bogus trailing chunk sizes).
+/// Format and length from the header. Throws unless the file is a WAV in an
+/// encoding that the reader accepts.
+Future<WavProbe> probeWavHeader(String path) async {
+  final raf = await File(path).open();
+  try {
+    final header = await _findChunks(raf);
+    if (header == null) throw const FormatException('not a RIFF/WAVE file');
+    final (fmt, _, dataLen) = header;
+    final frameBytes = fmt.bitsPerSample ~/ 8 * fmt.channels;
+    if (!_supported(fmt) || fmt.sampleRate <= 0) {
+      throw const FormatException('unsupported WAV encoding');
+    }
+    return WavProbe(
+      sampleRate: fmt.sampleRate,
+      channels: fmt.channels,
+      durationS: dataLen ~/ frameBytes / fmt.sampleRate,
+    );
+  } finally {
+    await raf.close();
+  }
+}
+
+/// As the Rust reader: 16, 24 and 32-bit PCM and 32-bit float.
+bool _supported(_Fmt fmt) => switch ((fmt.formatTag, fmt.bitsPerSample)) {
+  (1, 16) || (1, 24) || (1, 32) || (3, 32) => true,
+  _ => false,
+};
+
+/// Returns the fmt fields and the offset and length of the data chunk, clamped
+/// to the file: some recorders declare too much.
 Future<(_Fmt, int, int)?> _findChunks(RandomAccessFile raf) async {
   final fileLen = await raf.length();
   if (fileLen < 12) return null;
@@ -99,7 +124,7 @@ Future<(_Fmt, int, int)?> _findChunks(RandomAccessFile raf) async {
     ).getUint32(0, Endian.little);
     if (id == 'fmt ') {
       if (size < 16 || pos + 8 + 16 > fileLen) return null;
-      // Read enough for WAVE_FORMAT_EXTENSIBLE's SubFormat tag at 24.
+      // Up to the SubFormat tag of WAVE_FORMAT_EXTENSIBLE, at 24.
       final want = math.min(size, 26);
       final body = await raf.read(want);
       final bd = ByteData.sublistView(Uint8List.fromList(body));
@@ -110,6 +135,7 @@ Future<(_Fmt, int, int)?> _findChunks(RandomAccessFile raf) async {
       fmt = _Fmt(
         tag,
         math.max(1, bd.getUint16(2, Endian.little)),
+        bd.getUint32(4, Endian.little),
         bd.getUint16(14, Endian.little),
       );
     } else if (id == 'data') {

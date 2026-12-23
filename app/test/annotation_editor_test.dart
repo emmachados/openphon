@@ -54,14 +54,14 @@ void main() {
       expect(e.moveBoundary(0, 1, 1.5), isTrue);
       expect(seg(e).intervals[0].xmax, 1.5);
       expect(seg(e).intervals[1].xmin, 1.5);
-      // Clamped: cannot cross the right neighbor's end.
+      // Clamped at the right neighbor's end.
       expect(e.moveBoundary(0, 1, 99), isTrue);
       expect(seg(e).intervals[1].xmax, 2);
       expect(
         seg(e).intervals[0].xmax,
         closeTo(2 - AnnotationEditor.minIntervalS, 1e-12),
       );
-      // Boundary 0 and n are tier edges, not movable.
+      // Tier edges do not move.
       expect(e.moveBoundary(0, 0, 0.5), isFalse);
       expect(e.moveBoundary(0, 2, 0.5), isFalse);
     });
@@ -114,9 +114,9 @@ void main() {
         pts(e).points[0].time,
         closeTo(1.5 - AnnotationEditor.minIntervalS, 1e-12),
       );
-      // A clamped move that lands on the current position is a no-op.
+      // No change after clamping.
       expect(e.movePoint(1, 1, pts(e).points[0].time), isFalse);
-      // Left clamp, from a fresh state so the target is not already at it.
+      // Clamped on the left.
       final e2 = editorWith(
         points: const [AnnotationPoint(0.5, 'a'), AnnotationPoint(1.5, 'b')],
       );

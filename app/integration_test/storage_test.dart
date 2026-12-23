@@ -8,8 +8,7 @@ void main() {
   testWidgets('native library backup exclusions can be applied and verified', (
     tester,
   ) async {
-    // The iOS method returns true only after reading both directory attributes
-    // back. Repeating the operation must also work for an existing library.
+    // Reads both directory attributes back. The second call finds them set.
     await preparePrivateStorage();
     await preparePrivateStorage();
   });

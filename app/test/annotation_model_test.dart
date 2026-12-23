@@ -179,4 +179,19 @@ void main() {
     expect(tier.name, 'phones');
     expect(tier.intervals.single.xmax, 3.5);
   });
+
+  test('a tier within a sound drops what goes past', () {
+    const tier = IntervalTierModel(
+      name: 'words',
+      intervals: [
+        Interval(-1, 0, 'before'),
+        Interval(0, 1, 'in'),
+        Interval(1, 2.865, 'rounded'),
+        Interval(2.865, 5.86, 'after'),
+      ],
+    );
+    final inside = tier.within(2.86);
+    expect([for (final iv in inside.intervals) iv.text], ['in', 'rounded']);
+    expect((tier.labelled, inside.labelled), (4, 2));
+  });
 }

@@ -8,6 +8,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:path/path.dart' as p;
 
 import '../analysis/analysis_settings.dart';
+import '../audio/recorder_service.dart' show sanitizeFileName;
 import 'database.dart';
 import 'library_backup.dart';
 import 'wav_import.dart';
@@ -15,6 +16,19 @@ import 'wav_import.dart';
 const libraryArchiveFormat = 'openphon-library';
 const libraryArchiveVersion = 1;
 const _maxManifestBytes = 16 * 1024 * 1024;
+
+/// What is wrong with a backup.
+enum ArchiveProblem { nothingReadable, notBackup, newerVersion, damaged }
+
+class LibraryArchiveException extends FormatException {
+  const LibraryArchiveException(this.problem, super.message);
+  final ArchiveProblem problem;
+}
+
+/// The part of a recording missing from a backup.
+enum BackupPart { audio, textGrid, pitchEdits, settings }
+
+typedef LeftOut = ({Recording recording, BackupPart part, Object error});
 
 Future<String> _sha256(File file) async =>
     (await sha256.bind(file.openRead()).first).toString();
@@ -35,14 +49,14 @@ Future<T> _usingArchiveFile<T>(
     try {
       await file.close();
     } catch (_) {
-      // A close failure must not hide an earlier read/write/validation error.
+      // A close failure must not hide an earlier error.
       if (completed) rethrow;
     }
   }
 }
 
-/// Save to a user-selected destination without truncating an earlier backup
-/// if copying fails. The temporary file is on the destination filesystem.
+/// Copies a backup to [destination]; an earlier one stays if this fails. The
+/// temporary copy is beside it: a rename cannot cross file systems.
 Future<void> publishLibraryArchive({
   required File source,
   required File destination,
@@ -64,10 +78,16 @@ Future<void> publishLibraryArchive({
   }
 }
 
-/// One ZIP carries the complete saved analysis state. Each source is copied
-/// before validation, hashing and archiving. Publish only a completed archive;
-/// a failed snapshot must not replace an earlier backup at [output].
-Future<void> writeLibraryArchive({
+const _extensions = {
+  'wav': '.wav',
+  'textgrid': '.TextGrid',
+  'pitch_edits': '.pitchedits.csv',
+};
+
+/// Writes a ZIP with every recording, its sidecars and its settings. What
+/// cannot be read is left out and returned; throws when no recording could be
+/// saved.
+Future<List<LeftOut>> writeLibraryArchive({
   required File output,
   required List<BackupItem> items,
   required AnalysisSettings defaultSettings,
@@ -80,6 +100,7 @@ Future<void> writeLibraryArchive({
 }) async {
   final staging = await output.parent.createTemp('.openphon_backup_');
   final stagedArchive = File(p.join(staging.path, 'library.zip'));
+  final leftOut = <LeftOut>[];
   var failed = false;
   try {
     final outputFile = openArchiveFile(stagedArchive.path, FileAccess.write);
@@ -87,71 +108,88 @@ Future<void> writeLibraryArchive({
       final outputStream = OutputFileStream.withFileHandle(outputFile);
       final encoder = ZipEncoder()..startEncode(outputStream, level: 0);
       final records = <Map<String, Object?>>[];
-      for (var i = 0; i < items.length; i++) {
-        final item = items[i];
+      var writing = false;
+      Future<void> save(BackupItem item) async {
         final r = item.recording;
-        Object? settings;
+        Future<File> snapshot(String kind, String source) async {
+          try {
+            return await File(
+              source,
+            ).copy(p.join(staging.path, 'snapshot${_extensions[kind]}'));
+          } catch (error) {
+            throw FileSystemException(
+              'Could not copy $kind for ${r.name}: $error',
+              source,
+            );
+          }
+        }
+
+        final snapshots = {'wav': await snapshot('wav', item.wavPath)};
+        late WavProbe audio;
         try {
-          settings = r.analysisSettingsJson == null
-              ? defaultSettings.toMap()
-              : AnalysisSettings.fromJson(
-                  r.analysisSettingsJson!,
-                  strict: true,
-                ).toMap();
+          audio = await probeWav(snapshots['wav']!.path);
         } catch (error) {
-          throw FormatException(
-            'Invalid analysis settings for ${r.name}: $error',
-          );
+          throw FormatException('Invalid WAV for ${r.name}: $error');
+        }
+        var settings = defaultSettings;
+        if (r.analysisSettingsJson case final stored?) {
+          try {
+            settings = AnalysisSettings.fromJson(stored, strict: true);
+            _settings(settings.toMap());
+          } catch (error) {
+            settings = defaultSettings;
+            leftOut.add((
+              recording: r,
+              part: BackupPart.settings,
+              error: FormatException(
+                'Invalid analysis settings for ${r.name}: $error',
+              ),
+            ));
+          }
+        }
+        // An unreadable sidecar is left out; the audio stays.
+        for (final (kind, part, source, validate) in [
+          ('textgrid', BackupPart.textGrid, item.gridPath, validateTextGrid),
+          (
+            'pitch_edits',
+            BackupPart.pitchEdits,
+            item.editsPath,
+            validatePitchEdits,
+          ),
+        ]) {
+          if (source == null) continue;
+          try {
+            final copy = await snapshot(kind, source);
+            await validate(copy.path);
+            snapshots[kind] = copy;
+          } catch (error) {
+            leftOut.add((
+              recording: r,
+              part: part,
+              error: FormatException('Invalid $kind for ${r.name}: $error'),
+            ));
+          }
         }
         final record = <String, dynamic>{
           'name': r.name,
           'created': r.createdAt.toUtc().toIso8601String(),
-          'sample_rate_hz': r.sampleRate,
-          'channels': r.channels,
-          'duration_ms': r.durationMs,
-          // Materialise defaults so another installation cannot change them.
-          'analysis_settings': settings,
+          // From the file: the library entry may be wrong.
+          'sample_rate_hz': audio.sampleRate,
+          'channels': audio.channels,
+          'duration_ms': (audio.durationS * 1000).round(),
+          // With the defaults, which may differ in another version.
+          'analysis_settings': settings.toMap(),
         };
-        final metadata = _recordingMetadata(record, i);
+        _recordingMetadata(record, records.length);
         final files = <String, Object?>{};
-        final snapshots = <String, File>{};
-        for (final source in <String, String?>{
-          'wav': item.wavPath,
-          'textgrid': item.gridPath,
-          'pitch_edits': item.editsPath,
-        }.entries) {
-          if (source.value == null) continue;
-          final extension = switch (source.key) {
-            'wav' => '.wav',
-            'textgrid' => '.TextGrid',
-            _ => '.pitchedits.csv',
-          };
-          final name = 'recordings/${i + 1}/audio$extension';
-          late File snapshot;
-          try {
-            snapshot = await File(
-              source.value!,
-            ).copy(p.join(staging.path, 'snapshot$extension'));
-          } catch (error) {
-            throw FileSystemException(
-              'Could not copy ${source.key} for ${r.name}: $error',
-              source.value,
-            );
-          }
-          snapshots[source.key] = snapshot;
-          files[source.key] = {
-            'path': name,
-            'size_bytes': await snapshot.length(),
-            'sha256': await _sha256(snapshot),
+        for (final MapEntry(:key, :value) in snapshots.entries) {
+          files[key] = {
+            'path': 'recordings/${records.length + 1}/audio${_extensions[key]}',
+            'size_bytes': await value.length(),
+            'sha256': await _sha256(value),
           };
         }
-        await _validateRecordingContents(
-          metadata: metadata,
-          files: snapshots,
-          probeWav: probeWav,
-          validateTextGrid: validateTextGrid,
-          validatePitchEdits: validatePitchEdits,
-        );
+        writing = true;
         for (final snapshot in snapshots.entries) {
           final name =
               (files[snapshot.key] as Map<String, Object?>)['path']! as String;
@@ -167,7 +205,28 @@ Future<void> writeLibraryArchive({
           });
           await snapshot.value.delete();
         }
+        writing = false;
         records.add({...record, 'files': files});
+      }
+
+      for (final item in items) {
+        try {
+          await save(item);
+        } catch (error) {
+          // The ZIP itself could not be written.
+          if (writing) rethrow;
+          leftOut.add((
+            recording: item.recording,
+            part: BackupPart.audio,
+            error: error,
+          ));
+        }
+      }
+      if (records.isEmpty && leftOut.isNotEmpty) {
+        throw LibraryArchiveException(
+          ArchiveProblem.nothingReadable,
+          '${leftOut.last.error}',
+        );
       }
       final manifest = const JsonEncoder.withIndent('  ').convert({
         'format': libraryArchiveFormat,
@@ -182,11 +241,11 @@ Future<void> writeLibraryArchive({
         );
       }
       encoder.add(ArchiveFile.string('manifest.json', manifest));
-      // Finalization flushes buffered bytes. Close the raw output handle even
-      // when finalization/flush fails; do not retry a partially written ZIP.
+      // Flushes, and may fail. A ZIP written in part cannot be retried.
       encoder.endEncode();
     });
     await stagedArchive.rename(output.path);
+    return leftOut;
   } catch (_) {
     failed = true;
     rethrow;
@@ -222,8 +281,7 @@ class RestorableRecording {
   final File? pitchEdits;
 }
 
-/// Only produced after every file has passed checksum and content validation.
-/// Its temporary files belong to the caller until [dispose] is called.
+/// A backup that passed every check. Its temporary files last until [dispose].
 class ValidatedLibraryArchive {
   ValidatedLibraryArchive(this.directory, this.recordings);
   final Directory directory;
@@ -240,7 +298,10 @@ Map<String, dynamic> _map(Object? value, String label) {
 
 AnalysisSettings _settings(Object? value) {
   final map = _map(value, 'analysis settings');
-  for (final key in const AnalysisSettings().toMap().keys) {
+  for (final MapEntry(:key, :value)
+      in const AnalysisSettings().toMap().entries) {
+    // Missing in older backups; fromJson checks the rest.
+    if (value is bool) continue;
     final n = map[key];
     if (n is! num ||
         !n.isFinite ||
@@ -264,8 +325,7 @@ typedef _RecordingMetadata = ({
   AnalysisSettings settings,
 });
 
-// Both creation and restore use these checks, so a valid checksum cannot hide
-// content or metadata which the same application would refuse to restore.
+// Used both to write and to restore.
 _RecordingMetadata _recordingMetadata(Map<String, dynamic> record, int index) {
   final name = record['name'];
   final created = record['created'];
@@ -344,8 +404,8 @@ Future<void> _validateRecordingContents({
   }
 }
 
-/// Extract into temporary storage, reject unexpected paths and links, verify
-/// all checksums, and probe every audio/annotation file before library writes.
+/// Extracts a backup into temporary storage and checks its paths, checksums
+/// and contents.
 Future<ValidatedLibraryArchive> validateLibraryArchive({
   required File input,
   required Directory temporaryDirectory,
@@ -358,7 +418,12 @@ Future<ValidatedLibraryArchive> validateLibraryArchive({
   try {
     stream = InputFileStream(input.path);
     final decoder = ZipDecoder();
-    final archive = decoder.decodeStream(stream);
+    final Archive archive;
+    try {
+      archive = decoder.decodeStream(stream);
+    } catch (error) {
+      throw LibraryArchiveException(ArchiveProblem.notBackup, '$error');
+    }
     final entries = <String, ArchiveFile>{};
     for (final header in decoder.directory.fileHeaders) {
       final name = header.filename;
@@ -379,16 +444,26 @@ Future<ValidatedLibraryArchive> validateLibraryArchive({
     }
     final manifestEntry = entries.remove('manifest.json');
     if (manifestEntry == null || manifestEntry.size > _maxManifestBytes) {
-      throw const FormatException('This is not an openphon library backup.');
+      throw const LibraryArchiveException(
+        ArchiveProblem.notBackup,
+        'This is not an openphon library backup.',
+      );
     }
     final manifest = _map(
       jsonDecode(utf8.decode(manifestEntry.content)),
       'manifest',
     );
-    if (manifest['format'] != libraryArchiveFormat ||
-        manifest['version'] != libraryArchiveVersion) {
-      throw const FormatException(
-        'Unsupported openphon backup format or version.',
+    final version = manifest['version'];
+    if (manifest['format'] != libraryArchiveFormat || version is! int) {
+      throw const LibraryArchiveException(
+        ArchiveProblem.notBackup,
+        'Unsupported openphon backup format.',
+      );
+    }
+    if (version != libraryArchiveVersion) {
+      throw LibraryArchiveException(
+        ArchiveProblem.newerVersion,
+        'Unsupported openphon backup version: $version.',
       );
     }
     final records = manifest['recordings'];
@@ -478,31 +553,127 @@ Future<ValidatedLibraryArchive> validateLibraryArchive({
       );
     }
     return ValidatedLibraryArchive(staging, restored);
-  } catch (_) {
+  } catch (error) {
     await staging.delete(recursive: true);
-    rethrow;
+    if (error is! FormatException || error is LibraryArchiveException) rethrow;
+    throw LibraryArchiveException(ArchiveProblem.damaged, error.message);
   } finally {
     await stream?.close();
   }
 }
 
-/// Each restore gets a new directory, even when filenames or display names
-/// already exist. A database failure rolls back every row and removes only
-/// this restore's files; the existing library is never overwritten.
+/// Recordings of [archive] whose audio is already in the library.
+Future<Set<RestorableRecording>> alreadyInLibrary({
+  required ValidatedLibraryArchive archive,
+  required AppDatabase database,
+  required Directory libraryDirectory,
+}) async {
+  final bySize = <int, List<File>>{};
+  for (final r in await database.watchLibrary().first) {
+    final file = File(p.join(libraryDirectory.path, r.relativePath));
+    try {
+      (bySize[await file.length()] ??= []).add(file);
+    } on FileSystemException {
+      // Its audio is missing.
+    }
+  }
+  final present = <RestorableRecording>{};
+  final sums = <String, String>{};
+  for (final r in archive.recordings) {
+    final candidates = bySize[await r.wav.length()];
+    if (candidates == null) continue;
+    final sum = await _sha256(r.wav);
+    for (final file in candidates) {
+      if ((sums[file.path] ??= await _sha256(file)) != sum) continue;
+      present.add(r);
+      break;
+    }
+  }
+  return present;
+}
+
+/// File name from the recording's name, unique in [used] ignoring case.
+String _restoredStem(String name, Set<String> used) {
+  final plain = sanitizeFileName(name.replaceAll(RegExp(r'[\x00-\x1f]'), ' '));
+  // At most 200 bytes; a file name can have 255.
+  final stem = String.fromCharCodes(plain.runes.take(50)).trimRight();
+  var candidate = stem;
+  for (var n = 2; !used.add(candidate.toLowerCase()); n++) {
+    candidate = '$stem ($n)';
+  }
+  return candidate;
+}
+
+/// Lists the files of a restore, in its folder, until the library has them.
+File _restoreNote(Directory folder) =>
+    File(p.join(folder.path, 'restore_in_progress.json'));
+
+/// Deletes the folders of restores that the end of the app cut short. One in
+/// use, or with any file that the restore did not write, is kept. Not to be
+/// called while restoring.
+Future<void> clearUnfinishedRestores({
+  required AppDatabase database,
+  required Directory libraryDirectory,
+}) async {
+  final recordings = Directory(p.join(libraryDirectory.path, 'recordings'));
+  if (!await recordings.exists()) return;
+  final listed = [
+    for (final r in await database.watchLibrary().first)
+      p.join(libraryDirectory.path, r.relativePath),
+  ];
+  for (final folder in await recordings.list(followLinks: false).toList()) {
+    if (folder is! Directory) continue;
+    if (!p.basename(folder.path).startsWith('restored_')) continue;
+    final note = _restoreNote(folder);
+    if (!await note.exists()) continue;
+    if (listed.any((path) => p.isWithin(folder.path, path))) {
+      await note.delete();
+      continue;
+    }
+    final written = {p.basename(note.path)};
+    try {
+      written.addAll(
+        (jsonDecode(await note.readAsString()) as List).cast<String>(),
+      );
+    } catch (_) {
+      // An incomplete note: nothing had been copied.
+    }
+    final files = await folder.list(followLinks: false).toList();
+    if (files.every((f) => f is File && written.contains(p.basename(f.path)))) {
+      await folder.delete(recursive: true);
+    }
+  }
+}
+
+/// Restores into a new directory all recordings but those in [except]. A
+/// failure undoes the rows and files of this restore only.
 Future<int> restoreLibraryArchive({
   required ValidatedLibraryArchive archive,
   required AppDatabase database,
   required Directory libraryDirectory,
+  Set<RestorableRecording> except = const {},
 }) async {
   final recordings = await Directory(
     p.join(libraryDirectory.path, 'recordings'),
   ).create(recursive: true);
   final destination = await recordings.createTemp('restored_');
+  final note = _restoreNote(destination);
+  final rows = <RecordingsCompanion>[];
   try {
-    final rows = <RecordingsCompanion>[];
-    for (var i = 0; i < archive.recordings.length; i++) {
-      final r = archive.recordings[i];
-      final path = p.join(destination.path, '$i.wav');
+    final used = <String>{};
+    final stems = {
+      for (final r in archive.recordings)
+        if (!except.contains(r)) r: _restoredStem(r.name, used),
+    };
+    await note.writeAsString(
+      jsonEncode([
+        for (final stem in stems.values)
+          for (final extension in _extensions.values) '$stem$extension',
+      ]),
+      flush: true,
+    );
+    for (final MapEntry(key: r, value: stem) in stems.entries) {
+      final path = p.join(destination.path, '$stem.wav');
       await r.wav.copy(path);
       if (r.textGrid != null) {
         await r.textGrid!.copy(p.setExtension(path, '.TextGrid'));
@@ -527,9 +698,14 @@ Future<int> restoreLibraryArchive({
         await database.addRecording(row);
       }
     });
-    return rows.length;
   } catch (_) {
     await destination.delete(recursive: true);
     rethrow;
   }
+  try {
+    await note.delete();
+  } on FileSystemException {
+    // Deleted at the next start.
+  }
+  return rows.length;
 }

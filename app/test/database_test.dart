@@ -21,7 +21,6 @@ void main() {
     final rows = await db.watchLibrary().first;
     expect(rows, hasLength(1));
     expect(rows.single.name, 'vowel sweep');
-    // Identity fields are untouched by a rename.
     expect(rows.single.relativePath, 'recordings/take1.wav');
     expect(rows.single.sampleRate, 44100);
   });

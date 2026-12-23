@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openphon/src/analysis/analysis_controller.dart';
 import 'package:openphon/src/analysis/viewport_math.dart';
@@ -35,6 +37,17 @@ void main() {
       expect(timeToX(6.0, vp, 400), 400);
       expect(xToTime(200, vp, 400), closeTo(4.0, 1e-12));
     });
+  });
+
+  test('the first frame at or after a time', () {
+    final times = Float64List.fromList([0.1, 0.2, 0.3]);
+    expect(
+      [for (final t in [0.0, 0.1, 0.15, 0.3, 0.4]) firstFrame(times, t)],
+      [0, 0, 1, 2, 3],
+    );
+    expect(firstFrame(times, 0.2, after: true), 2);
+    expect(firstFrame(times, 0.3, after: true), 3);
+    expect(firstFrame(Float64List(0), 1), 0);
   });
 
   group('viewport operations', () {

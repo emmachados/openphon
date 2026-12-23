@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openphon/l10n/app_localizations_en.dart';
 import 'package:openphon/src/audio/wav_peek.dart';
 import 'package:openphon/src/ui/tile_meta.dart';
 
@@ -41,7 +42,7 @@ Uint8List _wav({
   return b.toBytes();
 }
 
-/// Like [_wav] but with a caller-encoded data payload (24-bit, float…).
+/// Like [_wav], with an encoded payload (24-bit, float).
 Uint8List _wavPayload({
   int sampleRate = 44100,
   int channels = 1,
@@ -109,7 +110,7 @@ void main() {
   });
 
   test('24-bit and float32 envelopes follow amplitude', () async {
-    // Constant 0.5-amplitude square-ish signal: every bucket peaks ~0.5.
+    // Constant amplitude of 0.5.
     final b24 = BytesBuilder();
     for (var i = 0; i < 4096; i++) {
       final v = (i % 2 == 0 ? 1 : -1) * 4194304; // ±0.5 in 24-bit
@@ -132,7 +133,7 @@ void main() {
         Uint8List(4)
           ..buffer.asByteData().setFloat32(
             0,
-            i % 2 == 0 ? 1.5 : -1.5, // beyond full scale: must clamp to 1
+            i % 2 == 0 ? 1.5 : -1.5, // beyond full scale
             Endian.little,
           ),
       );
@@ -202,8 +203,8 @@ void main() {
   });
 
   test('formatBytes covers the unit boundaries', () {
-    expect(formatBytes(999), '999 B');
-    expect(formatBytes(912000), '912 kB');
-    expect(formatBytes(12400000), '12.4 MB');
+    expect(formatBytes(999, AppLocalizationsEn()), '999 B');
+    expect(formatBytes(912000, AppLocalizationsEn()), '912 kB');
+    expect(formatBytes(12400000, AppLocalizationsEn()), '12.4 MB');
   });
 }

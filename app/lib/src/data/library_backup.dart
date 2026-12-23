@@ -1,8 +1,6 @@
 import 'database.dart' show Recording;
 
-/// One recording's files in a backup: source paths plus the deduped
-/// export stem derived from the display name (display names live only
-/// in the database, so the backup must not use the on-disk filenames).
+/// Files of one recording in a backup, and the name they get there.
 class BackupItem {
   const BackupItem({
     required this.recording,
@@ -21,8 +19,7 @@ class BackupItem {
   final String stem;
 }
 
-/// Assigns each recording a unique sanitized stem: "name", "name (2)", …
-/// (same convention as WAV import).
+/// Gives each recording a unique name: "name", "name (2)", ...
 List<BackupItem> planBackup(
   Iterable<(Recording, String, String?, String?)> rows,
   String Function(String) sanitize,
@@ -54,7 +51,7 @@ String _csv(String s) => s.contains(',') || s.contains('"') || s.contains('\n')
     ? '"${s.replaceAll('"', '""')}"'
     : s;
 
-/// The backup's index: display name, exported files, format facts.
+/// CSV index of the backup.
 String backupManifestCsv(
   List<BackupItem> items,
   int Function(String path) sizeOf,

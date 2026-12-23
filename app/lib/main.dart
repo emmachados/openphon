@@ -3,18 +3,22 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart'
+    show getApplicationDocumentsDirectory;
 
 import 'l10n/app_localizations.dart';
-import 'src/audio/recorder_service.dart' show migrateLibraryFromDocuments;
+import 'src/audio/recorder_service.dart'
+    show libraryRoot, migrateDatabaseFromDocuments, migrateLibraryFromDocuments;
 import 'src/data/app_prefs.dart';
 import 'src/data/database.dart';
+import 'src/data/file_exchange.dart' show clearTemporaryCopies;
 import 'src/data/storage_privacy.dart';
+import 'src/data/take_recovery.dart' show mergeEarlierLibrary;
 import 'src/rust/frb_generated.dart';
 import 'src/ui/home_page.dart';
 
-/// Rust-side dependencies are invisible to the Dart license aggregator, so
-/// they are registered here and appear on the in-app licenses page with
-/// everything else.
+/// Adds the licenses of the Rust dependencies to the licenses page.
 void registerRustLicenses() {
   LicenseRegistry.addLicense(() async* {
     final document =
@@ -39,13 +43,28 @@ Future<void> main() async {
 
 Future<Widget> _initializeApp() async {
   await preparePrivateStorage();
+  await clearTemporaryCopies();
   await migrateLibraryFromDocuments();
+  final databaseDirectory = await migrateDatabaseFromDocuments();
   final prefs = AppPrefs();
   await prefs.load();
-  // Finish fallible filesystem preparation before initializing the bridge,
-  // which cannot be initialized twice when startup is retried.
+  // After the file system work, which may fail and be retried: the bridge
+  // cannot be initialized twice.
   await RustLib.init();
-  return OpenphonApp(db: AppDatabase(), prefs: prefs);
+  final db = AppDatabase(directory: databaseDirectory);
+  try {
+    final root = await libraryRoot();
+    if (p.equals(databaseDirectory.path, root.path)) {
+      await mergeEarlierLibrary(
+        db: db,
+        documents: await getApplicationDocumentsDirectory(),
+        root: root,
+      );
+    }
+  } catch (_) {
+    // Tried again at the next start.
+  }
+  return OpenphonApp(db: db, prefs: prefs);
 }
 
 class OpenphonBootstrap extends StatefulWidget {
@@ -121,6 +140,7 @@ class OpenphonApp extends StatelessWidget {
       listenable: prefs,
       builder: (context, _) => MaterialApp(
         onGenerateTitle: (context) => AppLocalizations.of(context)!.appTitle,
+        locale: prefs.language == null ? null : Locale(prefs.language!),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         theme: ThemeData(

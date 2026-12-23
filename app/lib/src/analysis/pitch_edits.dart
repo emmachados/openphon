@@ -6,10 +6,14 @@ import 'package:path/path.dart' as p;
 
 import '../rust/api/core.dart' as rust;
 
-/// Manual corrections of the automatic F0 track, as per-frame overrides
-/// (0 = unvoiced). Every operation is one undo step. Frames are those of
-/// [auto]; the sidecar file stores their times so the CLI can apply the
-/// same corrections without the candidate list.
+/// One cent as a ratio, the core's tolerance at the edges of the range.
+const _edgeTolerance = 1.0005777895065549;
+
+/// Times in the edits file have six decimals.
+const _timeToleranceS = 1e-6;
+
+/// Manual corrections of the F0 track [auto], as Hz per frame (0 = unvoiced).
+/// Each operation is one undo step.
 class PitchEditor {
   PitchEditor(
     this.auto, {
@@ -19,8 +23,8 @@ class PitchEditor {
     Map<int, double>? overrides,
   }) : _overrides = Map.of(overrides ?? const {});
 
-  /// Maps stored edits onto [auto]'s frames with the rule of the Rust
-  /// `PitchEdits::apply`: nearest frame, within half a frame step.
+  /// Same rule as `PitchEdits::apply` in Rust: the nearest frame within half a
+  /// step, the later of two equally near.
   factory PitchEditor.fromData(
     rust.F0CandidatesData auto,
     rust.PitchEditsData data,
@@ -85,9 +89,10 @@ class PitchEditor {
   static int? frameNear(Float64List times, double t, double fallbackStep) {
     if (times.isEmpty) return null;
     final step = times.length > 1 ? times[1] - times[0] : fallbackStep;
-    final i = ((t - times[0]) / step).round();
-    if (i < 0 || i >= times.length) return null;
-    return (times[i] - t).abs() <= 0.5 * step + 1e-9 ? i : null;
+    var i = ((t - times[0] + _timeToleranceS) / step + 0.5).floor();
+    if (i < 0 || i > times.length) return null;
+    if (i == times.length) i--;
+    return (times[i] - t).abs() <= 0.5 * step + _timeToleranceS ? i : null;
   }
 
   Iterable<int> _framesIn(double t0, double t1) sync* {
@@ -105,8 +110,7 @@ class PitchEditor {
     return true;
   }
 
-  /// Sets [frame] to [hz]; an override equal to the automatic value is
-  /// dropped, so the frame counts as unedited again.
+  /// An override equal to the automatic value is dropped.
   void _set(Map<int, double> m, int frame, double hz) {
     if (hz == auto.f0Hz[frame]) {
       m.remove(frame);
@@ -122,17 +126,20 @@ class PitchEditor {
     return _commit(next);
   }
 
-  /// Multiplies voiced frames in [t0, t1) by [factor] (2 or 0.5). The
-  /// result snaps to a candidate within a semitone of the target when one
-  /// exists, so a corrected octave error lands on a periodicity the tracker
-  /// found; frames whose target falls outside the pitch range are left.
+  /// Multiplies voiced frames in [t0, t1) by [factor] (2 or 0.5), or takes a
+  /// candidate within a semitone of the result. Up to a cent outside the pitch
+  /// range the edge is used; further out the frame stays.
   bool octave(double t0, double t1, double factor) {
     final next = Map.of(_overrides);
     for (final i in _framesIn(t0, t1)) {
       final cur = valueAt(i);
       if (cur <= 0) continue;
-      final target = cur * factor;
-      if (target < floorHz || target > ceilingHz) continue;
+      var target = cur * factor;
+      if (target < floorHz / _edgeTolerance ||
+          target > ceilingHz * _edgeTolerance) {
+        continue;
+      }
+      target = target.clamp(floorHz, ceilingHz);
       var value = target;
       var best = 1.0 / 12;
       for (final c in candidatesAt(i)) {
@@ -155,8 +162,7 @@ class PitchEditor {
     return _commit(next);
   }
 
-  /// Voices unvoiced frames in [t0, t1) with their cheapest candidate;
-  /// frames without a voiced candidate stay unvoiced.
+  /// Voices frames in [t0, t1) with their cheapest candidate, if any.
   bool voice(double t0, double t1) {
     final next = Map.of(_overrides);
     for (final i in _framesIn(t0, t1)) {
@@ -219,8 +225,7 @@ bool pitchEditsMatch(
       close(data.f0MaxHz, ceilingHz);
 }
 
-/// Overwrites edited frames of [track] (same rule as the Rust `apply`) and
-/// returns the corrected track with its edited-frame mask.
+/// [track] with the edits applied, and the mask of edited frames.
 ({rust.F0TrackData track, List<bool> edited}) applyPitchEdits(
   rust.F0TrackData track,
   rust.PitchEditsData data,
@@ -250,9 +255,8 @@ Future<rust.PitchEditsData?> readPitchEdits(String absWavPath) async {
   return rust.parsePitchEdits(text: await file.readAsString());
 }
 
-/// Writes [data] beside [absWavPath] through a staging file and a rename,
-/// so a failed write cannot truncate saved edits; null or empty edits
-/// remove the sidecar.
+/// Writes [data] beside [absWavPath] by renaming a complete copy. Null or
+/// empty edits delete the sidecar.
 Future<void> writePitchEdits(
   String absWavPath,
   rust.PitchEditsData? data,

@@ -23,7 +23,12 @@ Future<SpectrogramImage> _image(double t0, double t1) async {
 }
 
 SpectrogramRequest _req(double t0, {double step = 0.002, int settings = 0}) =>
-    SpectrogramRequest(t0: t0, t1: t0 + 1, timeStepS: step, settingsKey: settings);
+    SpectrogramRequest(
+      t0: t0,
+      t1: t0 + 1,
+      timeStepS: step,
+      settingsKey: settings,
+    );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -62,7 +67,7 @@ void main() {
     }
     await Future<void>.delayed(const Duration(milliseconds: 200));
 
-    // First starts immediately; intermediate 1.0 and 2.0 are skipped.
+    // 1.0 and 2.0 were replaced before they started.
     expect(computed, [0.0, 3.0]);
     expect(delivered, isNotEmpty);
     expect(delivered.last, 3.0);
@@ -72,7 +77,8 @@ void main() {
 
   test('capacity eviction disposes oldest entries', () async {
     final cache = SpectrogramCache(capacity: 2);
-    Future<SpectrogramImage?> compute(SpectrogramRequest r) => _image(r.t0, r.t1);
+    Future<SpectrogramImage?> compute(SpectrogramRequest r) =>
+        _image(r.t0, r.t1);
 
     for (final t0 in [0.0, 1.0, 2.0]) {
       cache.request(_req(t0), compute, (_) {});
@@ -82,6 +88,47 @@ void main() {
     expect(cache.lookup(_req(1.0)), isNotNull);
     expect(cache.lookup(_req(2.0)), isNotNull);
   });
+
+  test(
+    'the image on screen outlives requests that replace each other',
+    () async {
+      final cache = SpectrogramCache(capacity: 2);
+      SpectrogramImage? shown;
+      final gates = <Completer<void>>[];
+      Future<SpectrogramImage?> compute(SpectrogramRequest r) async {
+        final gate = Completer<void>();
+        gates.add(gate);
+        await gate.future;
+        return _image(r.t0, r.t1);
+      }
+
+      Future<void> finishOne() async {
+        gates.last.complete();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+
+      void request(double t0) =>
+          cache.request(_req(t0), compute, (image) => shown = image);
+      request(0);
+      await finishOne();
+      expect(shown!.t0, 0);
+      request(1);
+      for (var t0 = 2.0; t0 < 6; t0++) {
+        // The view moves on before the image is ready.
+        request(t0);
+        await finishOne();
+        expect(shown!.t0, 0);
+        expect(shown!.image.debugDisposed, isFalse);
+      }
+      final first = shown!;
+      await finishOne();
+      expect(shown!.t0, 5);
+      expect(shown!.image.debugDisposed, isFalse);
+      request(6);
+      await finishOne();
+      expect(first.image.debugDisposed, isTrue);
+    },
+  );
 
   test('different settings key misses the cache', () async {
     final cache = SpectrogramCache();

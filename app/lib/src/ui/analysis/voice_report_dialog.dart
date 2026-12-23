@@ -3,16 +3,13 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../../../l10n/app_localizations.dart';
 import '../../rust/api/core.dart' as rust;
+import '../error_text.dart';
+import '../numbers.dart';
 
-/// Below this many glottal periods the report shows the sparse-material
-/// hint even when values exist: local jitter/shimmer averaged over a few
-/// cycles say nothing about the voice.
+/// With fewer glottal periods, jitter and shimmer are not reliable.
 const int kMinReliablePeriods = 30;
 
-/// Praat-style voice report (mean HNR, local jitter/shimmer, period
-/// count) over the selection when there is one, else the whole
-/// recording. The loader is injected so the dialog stays testable
-/// without the Rust bridge.
+/// Voice report as in Praat: mean HNR, local jitter and shimmer, periods, F0.
 class VoiceReportDialog extends StatefulWidget {
   const VoiceReportDialog({
     super.key,
@@ -26,7 +23,7 @@ class VoiceReportDialog extends StatefulWidget {
 
   final Future<rust.VoiceReportData> Function() load;
 
-  /// Analyzed range in seconds; [isSelection] only changes the caption.
+  /// In seconds; [isSelection] only changes the caption.
   final double t0;
   final double t1;
   final bool isSelection;
@@ -40,25 +37,25 @@ class VoiceReportDialog extends StatefulWidget {
 class _VoiceReportDialogState extends State<VoiceReportDialog> {
   late final Future<rust.VoiceReportData> _future = widget.load();
 
-  String _fmtS(double t) => t.toStringAsFixed(3);
+  AppLocalizations get _l10n => AppLocalizations.of(context)!;
+
+  String _fmtS(double t) => _l10n.number(t, 3);
 
   String _rangeCaption(AppLocalizations l10n) => widget.isSelection
       ? l10n.voiceReportSelectionRange(_fmtS(widget.t0), _fmtS(widget.t1))
       : l10n.voiceReportWholeRange(_fmtS(widget.t1));
 
   String _pitchCaption(AppLocalizations l10n) => l10n.voiceReportPitchRange(
-    widget.pitchFloorHz.toStringAsFixed(0),
-    widget.pitchCeilingHz.toStringAsFixed(0),
+    _l10n.number(widget.pitchFloorHz, 0),
+    _l10n.number(widget.pitchCeilingHz, 0),
   );
 
-  static String _hnr(rust.VoiceReportData r) =>
-      r.meanHnrDb == null ? '—' : '${r.meanHnrDb!.toStringAsFixed(1)} dB';
+  String _hnr(rust.VoiceReportData r) =>
+      r.meanHnrDb == null ? '—' : '${_l10n.number(r.meanHnrDb!, 1)} dB';
 
-  static String _pct(double? v) =>
-      v == null ? '—' : '${(v * 100).toStringAsFixed(2)} %';
+  String _pct(double? v) => v == null ? '—' : '${_l10n.number(v * 100, 2)} %';
 
-  static String _hz(double? v) =>
-      v == null ? '—' : '${v.toStringAsFixed(1)} Hz';
+  String _hz(double? v) => v == null ? '—' : '${_l10n.number(v, 1)} Hz';
 
   List<(String, String)> _rows(AppLocalizations l10n, rust.VoiceReportData r) =>
       [
@@ -88,7 +85,9 @@ class _VoiceReportDialogState extends State<VoiceReportDialog> {
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return Text(l10n.voiceReportFailed('${snapshot.error}'));
+            return Text(
+              l10n.voiceReportFailed(errorText(snapshot.error!, l10n)),
+            );
           }
           final report = snapshot.data;
           if (report == null) {
@@ -97,9 +96,9 @@ class _VoiceReportDialogState extends State<VoiceReportDialog> {
               child: Center(child: CircularProgressIndicator()),
             );
           }
-          // Jitter/shimmer means over a handful of cycles are noise, not
-          // measurements; flag them, don't just flag absent values.
-          final sparse = report.meanHnrDb == null ||
+          // Means over a few cycles are noise.
+          final sparse =
+              report.meanHnrDb == null ||
               report.jitterLocal == null ||
               report.shimmerLocal == null ||
               report.nPeriods < BigInt.from(kMinReliablePeriods);

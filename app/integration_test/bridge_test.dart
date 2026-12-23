@@ -7,7 +7,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:openphon/src/rust/api/core.dart' as rust_core;
 import 'package:openphon/src/rust/frb_generated.dart';
 
-/// Minimal 16-bit PCM mono WAV writer for test fixtures.
+/// 16-bit PCM mono WAV of a sine.
 Uint8List sineWav({
   required double freqHz,
   required int sampleRate,
@@ -83,8 +83,8 @@ void main() {
     const sampleRate = 44100;
     final bytes = sineWav(freqHz: 0, sampleRate: sampleRate, seconds: 1);
     final samples = ByteData.sublistView(bytes);
-    // A positive pulse gives the whole recording a nonzero mean. Subtracting
-    // that mean makes the following exact silence a nonzero constant.
+    // The pulse gives the recording a nonzero mean: once it is subtracted, the
+    // silence is a nonzero constant.
     for (var i = 0; i < sampleRate ~/ 10; i++) {
       samples.setInt16(44 + 2 * i, 4096, Endian.little);
     }
@@ -98,8 +98,7 @@ void main() {
     var checked = 0;
     for (var frame = 0; frame < track.timesS.length; frame++) {
       final time = track.timesS[frame];
-      // Keep the full analysis window and resampling kernel away from the
-      // pulse and recording boundaries.
+      // Clear of the pulse and of the edges of the recording.
       if (time < 0.2 || time > 0.8) continue;
       expect(
         track.formantsHz.sublist(frame * 5, (frame + 1) * 5),
@@ -143,7 +142,7 @@ void main() {
       timeStepS: 0.01,
       minPitchHz: 100,
     );
-    // 0.5-amplitude sine -> ~84.95 dB re 2e-5.
+    // Amplitude 0.5: 84.95 dB re 2e-5.
     expect(intensity.db[intensity.db.length ~/ 2], closeTo(84.95, 0.3));
 
     final formants = await rust_core.formantTrack(
@@ -166,16 +165,13 @@ void main() {
     expect(sg.valuesDb.length, sg.nFrames * sg.nBins);
     expect(sg.nFrames, greaterThan(100));
 
-    // Quality report: a clean 0.5-amplitude sine never clips and has no
-    // quiet frames, so the percentile SNR estimate stays low.
+    // Quality: no clipping, and no quiet part to estimate the SNR from.
     final q = await rust_core.wavQuality(path: path);
     expect(q.clippedPct, 0.0);
     expect(q.peakDbfs, closeTo(-6.02, 0.1));
-    expect(q.estSnrDb, isNotNull);
-    expect(q.estSnrDb!, lessThan(3.0));
+    expect(q.estSnrDb, isNull);
 
-    // Voice report: a pure tone is perfectly periodic — high HNR, and
-    // negligible jitter/shimmer.
+    // Voice report of a periodic signal.
     final vr = await rust_core.voiceReport(
       path: path,
       f0MinHz: 75,
@@ -207,7 +203,7 @@ void main() {
     for (var i = 0; i < 200; i++) {
       expect(env.max[i], greaterThanOrEqualTo(env.min[i]));
     }
-    // 0.5-amplitude sine: every ~5 ms bucket spans about ±0.5.
+    // Amplitude 0.5: each bucket of about 5 ms spans ±0.5.
     expect(env.max[100], closeTo(0.5, 0.02));
     expect(env.min[100], closeTo(-0.5, 0.02));
 
@@ -235,8 +231,7 @@ void main() {
     );
     expect(formants.formantsHz.length, formants.timesS.length * 5);
 
-    // Range-scoped voice report: the middle half of a pure tone is as
-    // periodic as the whole; an empty range degrades to an empty report.
+    // Voice report of the middle half; an empty range gives an empty report.
     final vr = await sound.voiceReport(
       t0S: 0.25,
       t1S: 0.75,
@@ -255,8 +250,7 @@ void main() {
     expect(empty.nPeriods.toInt(), 0);
     expect(empty.meanHnrDb, isNull);
 
-    // With the displayed track, frames set unvoiced by hand carry no
-    // pulses: unvoicing the second half of the range halves the periods.
+    // Unvoicing the second half of the range halves the periods.
     final edited = rust_core.F0TrackData(
       timesS: f0.timesS,
       f0Hz: Float64List.fromList([
@@ -285,8 +279,7 @@ void main() {
     );
     expect(halved.meanHnrDb, fromTrack.meanHnrDb);
 
-    // Extract selection: a 0.2 s cut re-opens with the right length and
-    // the same tone; an empty range is an error, not a file.
+    // A cut of 0.2 s; an empty range is an error.
     final cutPath = '${dir.path}${Platform.pathSeparator}cut.wav';
     await sound.exportRangeWav(t0S: 0.3, t1S: 0.5, path: cutPath);
     final cut = await rust_core.Sound.load(path: cutPath);

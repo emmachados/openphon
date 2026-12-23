@@ -1,8 +1,10 @@
 import 'dart:convert';
 
-/// Per-recording analysis parameters. Defaults match the Rust core's
-/// defaults (which the validation harness pins against Praat); only
-/// [dynamicRangeDb] is display-only.
+/// `formant::MAX_BANDWIDTH_HZ` in the Rust core.
+const kFormantFilterBandwidthHz = 400.0;
+
+/// Analysis parameters of a recording, with the defaults of the Rust core.
+/// [dynamicRangeDb] only affects the display.
 class AnalysisSettings {
   const AnalysisSettings({
     this.spectrogramWindowS = 0.005,
@@ -14,6 +16,7 @@ class AnalysisSettings {
     this.pitchCeilingHz = 600,
     this.maxFormants = 5,
     this.formantCeilingHz = 5500,
+    this.formantBandwidthFilter = false,
     this.intensityMinPitchHz = 100,
     this.trackTimeStepS = 0.01,
   });
@@ -27,8 +30,13 @@ class AnalysisSettings {
   final double pitchCeilingHz;
   final int maxFormants;
   final double formantCeilingHz;
+  final bool formantBandwidthFilter;
   final double intensityMinPitchHz;
   final double trackTimeStepS;
+
+  /// Null when the filter is off.
+  double? get formantMaxBandwidthHz =>
+      formantBandwidthFilter ? kFormantFilterBandwidthHz : null;
 
   AnalysisSettings copyWith({
     double? spectrogramWindowS,
@@ -40,6 +48,7 @@ class AnalysisSettings {
     double? pitchCeilingHz,
     int? maxFormants,
     double? formantCeilingHz,
+    bool? formantBandwidthFilter,
     double? intensityMinPitchHz,
     double? trackTimeStepS,
   }) {
@@ -55,13 +64,14 @@ class AnalysisSettings {
       pitchCeilingHz: pitchCeilingHz ?? this.pitchCeilingHz,
       maxFormants: maxFormants ?? this.maxFormants,
       formantCeilingHz: formantCeilingHz ?? this.formantCeilingHz,
+      formantBandwidthFilter:
+          formantBandwidthFilter ?? this.formantBandwidthFilter,
       intensityMinPitchHz: intensityMinPitchHz ?? this.intensityMinPitchHz,
       trackTimeStepS: trackTimeStepS ?? this.trackTimeStepS,
     );
   }
 
-  /// True when a change between the two requires re-rendering the
-  /// spectrogram image (vs. only recomputing tracks).
+  /// Whether the change needs a new spectrogram image.
   bool spectrogramDiffers(AnalysisSettings other) =>
       spectrogramWindowS != other.spectrogramWindowS ||
       spectrogramMinTimeStepS != other.spectrogramMinTimeStepS ||
@@ -77,6 +87,7 @@ class AnalysisSettings {
   bool formantsDiffer(AnalysisSettings other) =>
       maxFormants != other.maxFormants ||
       formantCeilingHz != other.formantCeilingHz ||
+      formantBandwidthFilter != other.formantBandwidthFilter ||
       trackTimeStepS != other.trackTimeStepS;
 
   bool intensityDiffers(AnalysisSettings other) =>
@@ -93,14 +104,14 @@ class AnalysisSettings {
     'pitchCeilingHz': pitchCeilingHz,
     'maxFormants': maxFormants,
     'formantCeilingHz': formantCeilingHz,
+    'formantBandwidthFilter': formantBandwidthFilter,
     'intensityMinPitchHz': intensityMinPitchHz,
     'trackTimeStepS': trackTimeStepS,
   };
 
   String toJson() => jsonEncode(toMap());
 
-  /// Bounds shared by stored settings, restore, and interactive changes.
-  /// Reject non-finite numbers before they reach allocations in native code.
+  /// Throws on values out of range or not finite.
   void validate() {
     void range(String name, double value, double low, double high) {
       if (!value.isFinite || value < low || value > high) {
@@ -128,8 +139,7 @@ class AnalysisSettings {
     range('Track time step', trackTimeStepS, 0.001, 0.1);
   }
 
-  /// Unknown fields are ignored and missing fields fall back to defaults,
-  /// so stored settings survive schema evolution in both directions.
+  /// Unknown fields are ignored; missing ones take their defaults.
   factory AnalysisSettings.fromJson(String json, {bool strict = false}) {
     Map<String, Object?> map;
     try {
@@ -157,6 +167,14 @@ class AnalysisSettings {
       }
       return const AnalysisSettings();
     }
+    final filter = map['formantBandwidthFilter'];
+    if (strict &&
+        map.containsKey('formantBandwidthFilter') &&
+        filter is! bool) {
+      throw const FormatException(
+        'Invalid analysis setting: formantBandwidthFilter',
+      );
+    }
     final result = AnalysisSettings(
       spectrogramWindowS: dbl('spectrogramWindowS', d.spectrogramWindowS),
       spectrogramMinTimeStepS: dbl(
@@ -173,6 +191,9 @@ class AnalysisSettings {
       pitchCeilingHz: dbl('pitchCeilingHz', d.pitchCeilingHz),
       maxFormants: formants is num ? formants.toInt() : d.maxFormants,
       formantCeilingHz: dbl('formantCeilingHz', d.formantCeilingHz),
+      formantBandwidthFilter: filter is bool
+          ? filter
+          : d.formantBandwidthFilter,
       intensityMinPitchHz: dbl('intensityMinPitchHz', d.intensityMinPitchHz),
       trackTimeStepS: dbl('trackTimeStepS', d.trackTimeStepS),
     );

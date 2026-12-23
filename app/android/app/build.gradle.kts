@@ -7,8 +7,8 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Local signing configuration is never committed. CI can select a separate
-// properties file through OPENPHON_ANDROID_KEY_PROPERTIES.
+// The signing configuration is never committed. OPENPHON_ANDROID_KEY_PROPERTIES
+// can name another properties file, for CI.
 val signingPropertiesFile = file(
     System.getenv("OPENPHON_ANDROID_KEY_PROPERTIES")
         ?: rootProject.file("key.properties").absolutePath
@@ -23,7 +23,7 @@ val releaseKeystore = if (signingComplete) {
     if (configured.isAbsolute) configured else File(signingPropertiesFile.parentFile, configured.path)
 } else null
 val releaseSigningReady = signingComplete && releaseKeystore?.isFile == true
-// This opt-in creates an unsigned artifact solely for packaging verification.
+// Unsigned build, to check the packaging.
 val unsignedRelease = System.getenv("OPENPHON_UNSIGNED_RELEASE") == "1"
 
 gradle.taskGraph.whenReady {

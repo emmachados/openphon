@@ -144,10 +144,10 @@ void main() {
         recorder.finishStart?.complete();
         await _until(
           tester,
-          () => find.text('Paused · Stop').evaluate().isNotEmpty,
+          () => find.text('Paused, stop').evaluate().isNotEmpty,
         );
         expect(recorder.stops, 0);
-        await tester.tap(find.text('Paused · Stop'));
+        await tester.tap(find.text('Paused, stop'));
         await _until(tester, () => find.text('Record').evaluate().isNotEmpty);
         await _until(
           tester,
@@ -177,15 +177,15 @@ void main() {
       recorder.states.add(RecordState.pause);
       await _until(
         tester,
-        () => find.text('Paused · Stop').evaluate().isNotEmpty,
+        () => find.text('Paused, stop').evaluate().isNotEmpty,
       );
       recorder.failNextStop = true;
-      await tester.tap(find.text('Paused · Stop'));
+      await tester.tap(find.text('Paused, stop'));
       await tester.pumpAndSettle();
       expect(find.textContaining('temporary stop failure'), findsOneWidget);
-      expect(find.text('Paused · Stop'), findsOneWidget);
+      expect(find.text('Paused, stop'), findsOneWidget);
       expect(File(recorder.path!).readAsBytesSync(), _wav());
-      await tester.tap(find.text('Paused · Stop'));
+      await tester.tap(find.text('Paused, stop'));
       await _until(tester, () => find.text('Record').evaluate().isNotEmpty);
       await _until(
         tester,

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
@@ -16,7 +18,7 @@ import 'analysis_track_loader.dart';
 import 'pitch_edits.dart' as pe;
 import 'spectrogram_image.dart';
 
-/// Visible time range of the synchronized viewport, in seconds.
+/// Visible time range, in seconds.
 @immutable
 class TimeViewport {
   const TimeViewport(this.t0, this.t1) : assert(t1 > t0);
@@ -49,8 +51,7 @@ class TimeSelection {
   double get span => t1 - t0;
 }
 
-/// A boundary (interval tier, index = interior boundary 1..n-1) or point
-/// (point tier, index into points) selected in the tier strip.
+/// A boundary (index 1..n-1) or point selected in the tier strip.
 @immutable
 class AnnotationHit {
   const AnnotationHit({
@@ -64,7 +65,7 @@ class AnnotationHit {
   final bool isPoint;
 }
 
-/// Live drag of a boundary/point: identity plus current preview time.
+/// Boundary or point being dragged, with its preview time.
 @immutable
 class AnnotationDrag {
   const AnnotationDrag({
@@ -83,8 +84,7 @@ class AnnotationDrag {
       AnnotationDrag(tier: tier, index: index, isPoint: isPoint, timeS: t);
 }
 
-/// Waveform envelope tagged with the range it was computed for, so the
-/// painter can keep it correctly positioned while the viewport moves.
+/// Waveform envelope and the range it was computed for.
 class EnvelopeSlice {
   EnvelopeSlice(this.t0, this.t1, this.data);
 
@@ -95,15 +95,25 @@ class EnvelopeSlice {
 
 const double kMinViewportSpanS = 0.02;
 
+/// Why an annotation could not be read or written.
+enum AnnotationProblem {
+  recordingNotOpen,
+  noTextGrid,
+  notATextGrid,
+
+  /// The user kept the current annotation.
+  declined,
+}
+
 enum AnalysisTrackKind { pitch, intensity, formants }
 
-/// State hub for one open recording: Rust sound handle, playback,
-/// viewport, selection, cursor. Widgets listen and repaint.
+/// State of one open recording: sound, playback, viewport, selection, cursor.
 class AnalysisController extends ChangeNotifier {
   AnalysisController(
     this.recording, {
     this.onSaveSettings,
     this.writeAnnotation = writeAnnotationAtomically,
+    this.writeDraft = writeAnnotationAtomically,
     this.readPitchEdits = pe.readPitchEdits,
     this.writePitchEdits = pe.writePitchEdits,
     this.trackLoader,
@@ -124,8 +134,6 @@ class AnalysisController extends ChangeNotifier {
 
   final Recording recording;
 
-  /// Persists changed settings; injected so the controller stays
-  /// database-agnostic (and trivially testable).
   final Future<void> Function(int recordingId, String json)? onSaveSettings;
 
   final Future<void> Function({
@@ -133,6 +141,13 @@ class AnalysisController extends ChangeNotifier {
     required rust.TextGridData data,
   })
   writeAnnotation;
+
+  /// Stores unsaved annotation edits beside the recording.
+  final Future<void> Function({
+    required String path,
+    required rust.TextGridData data,
+  })
+  writeDraft;
 
   final Future<rust.PitchEditsData?> Function(String absWavPath) readPitchEdits;
   final Future<void> Function(String absWavPath, rust.PitchEditsData? data)
@@ -142,10 +157,12 @@ class AnalysisController extends ChangeNotifier {
 
   AnalysisSettings settings;
 
-  /// Created on first use so pure viewport logic (and its tests) never
-  /// touches the audio plugin.
+  /// Created on first use: tests run without the audio plugin.
   PlaybackService get playback => _playback ??= PlaybackService();
   PlaybackService? _playback;
+
+  /// The player; null before its first use.
+  PlaybackService? get activePlayback => _playback;
 
   rust.Sound? _sound;
   String? _absolutePath;
@@ -158,12 +175,14 @@ class AnalysisController extends ChangeNotifier {
   double? cursorTimeS;
 
   EnvelopeSlice? envelope;
+
+  /// Null until the whole waveform has been read.
+  double? peakDbfs;
   Timer? _settleTimer;
   int _envelopeGeneration = 0;
   int _requestedBuckets = 0;
   bool _disposed = false;
 
-  // Spectrogram display settings, from the per-recording [settings].
   double get sgWindowS => settings.spectrogramWindowS;
   double get sgMaxFreqHz => settings.spectrogramMaxFreqHz;
   double get sgPreEmphasisHz => settings.spectrogramPreEmphasisHz;
@@ -174,7 +193,6 @@ class AnalysisController extends ChangeNotifier {
   final SpectrogramCache _sgCache = SpectrogramCache();
   int _sgWidthPx = 0;
 
-  // Track analysis settings, from the per-recording [settings].
   double get pitchFloorHz => settings.pitchFloorHz;
   double get pitchCeilingHz => settings.pitchCeilingHz;
   int get maxFormants => settings.maxFormants;
@@ -182,8 +200,7 @@ class AnalysisController extends ChangeNotifier {
   double get intensityMinPitchHz => settings.intensityMinPitchHz;
   double get trackTimeStepS => settings.trackTimeStepS;
 
-  /// The F0 track every consumer reads: the automatic track with any
-  /// manual corrections applied.
+  /// F0 track with the manual corrections applied.
   rust.F0TrackData? f0Track;
 
   /// Automatic track with each frame's candidates.
@@ -192,27 +209,39 @@ class AnalysisController extends ChangeNotifier {
   /// Frames of [f0Track] set by hand; null when no edits apply.
   List<bool>? f0EditedMask;
 
-  /// Edits at the current pitch settings; null while the track loads or
-  /// while stored edits belong to other settings.
+  /// Null while the track loads and when stored edits have other settings.
   pe.PitchEditor? pitchEditor;
 
-  /// Edits read from, or last written to, the sidecar file.
+  /// Edits in the sidecar file.
   rust.PitchEditsData? storedPitchEdits;
 
   bool pitchEditMode = false;
 
+  /// Width of the plots; null before layout.
+  double? plotWidthPx;
+
+  /// Candidates are drawn and picked when frames are at least 3 px apart.
+  bool candidatesFit(double plotWidthPx) {
+    final times = f0Candidates?.timesS;
+    return times != null &&
+        times.length > 1 &&
+        (times[1] - times[0]) / viewport.span * plotWidthPx >= 3;
+  }
+
+  bool get candidatesShown => switch (plotWidthPx) {
+    final width? => candidatesFit(width),
+    null => true,
+  };
+
   /// Last failure writing the sidecar.
   Object? pitchEditsError;
 
-  /// The sidecar exists but could not be parsed; editing stays off so the
-  /// file is not overwritten unless the user discards it.
+  /// The sidecar could not be parsed. Editing stays off until it is discarded.
   Object? pitchEditsUnreadable;
   Future<void> _pitchSave = Future.value();
   bool _discardingPitchEdits = false;
 
-  /// Stored edits exist but were made at other pitch settings, so they are
-  /// neither shown nor editable until those settings return or the edits
-  /// are discarded.
+  /// Stored edits have other pitch settings and are not shown.
   bool get pitchEditsMismatch =>
       f0Candidates != null && pitchEditor == null && storedPitchEdits != null;
 
@@ -251,16 +280,28 @@ class AnalysisController extends ChangeNotifier {
       trackLoader ??
       (_sound == null ? null : SoundAnalysisTrackLoader(_sound!));
 
-  /// TextGrid editing engine; null while no TextGrid is loaded.
+  /// Null while no TextGrid is loaded.
   AnnotationEditor? annotation;
 
-  /// Tier that tap/keyboard editing targets.
+  /// Puts the label being typed into [annotation].
+  void Function()? commitLabel;
+
+  /// Tier that taps and keys edit.
   int activeTier = 0;
 
-  /// Load/save target: the TextGrid alongside the WAV (Praat convention).
+  /// TextGrid beside the WAV, with its name as in Praat.
   String? annotationPath;
 
+  /// Why the TextGrid beside the recording could not be read.
   Object? annotationError;
+
+  /// Edits left unsaved when the app was last closed.
+  rust.TextGridData? unsavedDraft;
+
+  static const draftDelay = Duration(seconds: 2);
+  Timer? _draftTimer;
+  AnnotationDoc? _drafted;
+  Future<void> _draftSave = Future.value();
 
   Future<void> open() async {
     try {
@@ -276,16 +317,18 @@ class AnalysisController extends ChangeNotifier {
         return;
       }
       _sound = sound;
-      // Fix the effective defaults to this recording when it is first opened.
+      // First opening: keep the current defaults with the recording.
       if (recording.analysisSettingsJson == null) unawaited(_persistSettings());
       durationS = sound.durationS();
       if (durationS <= 0) durationS = 0.001;
       viewport = TimeViewport(0, durationS);
+      playback.onFinished = _returnToCursor;
       await playback.load(
         abs,
         fallbackDuration: Duration(microseconds: (durationS * 1e6).round()),
       );
       await _loadAnnotation(abs);
+      await _findDraft(abs);
       try {
         storedPitchEdits = await readPitchEdits(abs);
       } catch (e) {
@@ -298,8 +341,7 @@ class AnalysisController extends ChangeNotifier {
     if (_sound != null) loadTracks();
   }
 
-  /// Whole-file F0/intensity/formant tracks, computed in parallel on the
-  /// bridge worker pool. Each lands independently.
+  /// Computes the F0, intensity and formant tracks in parallel.
   Future<void> loadTracks() =>
       Future.wait([_loadF0(), _loadIntensity(), _loadFormants()]).then((_) {});
 
@@ -343,7 +385,7 @@ class AnalysisController extends ChangeNotifier {
       f0Candidates = c;
       final stored = storedPitchEdits;
       if (pitchEditsUnreadable != null) {
-        // Leave pitchEditor null: see [pitchEditsUnreadable].
+        // No editor: see [pitchEditsUnreadable].
       } else if (stored == null) {
         pitchEditor = _emptyPitchEditor(c);
       } else if (pe.pitchEditsMatch(
@@ -376,7 +418,7 @@ class AnalysisController extends ChangeNotifier {
     f0EditedMask = ed == null || ed.isEmpty ? null : ed.editedMask();
   }
 
-  // ---- manual pitch correction ---------------------------------------------
+  // Manual pitch correction
 
   void togglePitchEditMode() {
     pitchEditMode = !pitchEditMode;
@@ -431,10 +473,8 @@ class AnalysisController extends ChangeNotifier {
     );
   }
 
-  /// Tap in the pitch plot at time [t] and height [frac] (0 = pitch floor,
-  /// 1 = ceiling): chooses the candidate of the nearest frame closest to
-  /// [frac] within [tolFrac]. Returns false when no candidate is that
-  /// close, so the tap can fall through to the cursor.
+  /// Tap at time [t] and height [frac] (0 = floor, 1 = ceiling): chooses the
+  /// nearest candidate. False when none is within [tolFrac].
   bool pitchEditTap(double t, double frac, {double tolFrac = 0.04}) {
     final ed = pitchEditor;
     if (ed == null) return false;
@@ -470,8 +510,7 @@ class AnalysisController extends ChangeNotifier {
   bool pitchUndo() => _pitchOp((ed) => ed.undo());
   bool pitchRedo() => _pitchOp((ed) => ed.redo());
 
-  /// Deletes edits stored at other settings and starts afresh at the
-  /// current ones.
+  /// Deletes edits stored at other settings.
   Future<void> discardStoredPitchEdits() async {
     final abs = _absolutePath;
     if (abs == null || _discardingPitchEdits) return;
@@ -479,8 +518,7 @@ class AnalysisController extends ChangeNotifier {
     _notify();
     try {
       Object? deletionError;
-      // Deletion follows all pending writes on the same queue. Editing and
-      // save retries stay blocked until deletion and the fresh track finish.
+      // On the same queue, after the pending writes.
       final deletion = _pitchSave.then((_) async {
         try {
           await writePitchEdits(abs, null);
@@ -496,8 +534,7 @@ class AnalysisController extends ChangeNotifier {
       storedPitchEdits = null;
       pitchEditsUnreadable = null;
       pitchEditsError = null;
-      // Settings or candidates may have changed during the write. Reload
-      // using current settings instead of reinstalling a captured editor.
+      // Settings may have changed during the write.
       if (!_disposed) await _loadF0();
     } finally {
       _discardingPitchEdits = false;
@@ -529,8 +566,7 @@ class AnalysisController extends ChangeNotifier {
     );
   }
 
-  /// Apply new settings: invalidate only what actually changed (image
-  /// cache vs. individual tracks) and persist.
+  /// Recomputes only what the change affects.
   Future<void> applySettings(AnalysisSettings next) async {
     next.validate();
     settingsReadError = null;
@@ -550,7 +586,7 @@ class AnalysisController extends ChangeNotifier {
     await Future.wait(futures);
   }
 
-  /// Serialize writes so a slow previous update cannot replace newer settings.
+  /// Writes in order: a slow one must not replace newer settings.
   Future<void> _persistSettings() {
     final save = onSaveSettings;
     if (save == null) return Future.value();
@@ -573,10 +609,14 @@ class AnalysisController extends ChangeNotifier {
   String? get absolutePath => _absolutePath;
   rust.Sound? get sound => _sound;
 
-  // ---- viewport -----------------------------------------------------------
+  // Viewport
+
+  /// Shorter recordings are always shown whole.
+  double _minSpan(double maxSpan) =>
+      kMinViewportSpanS < maxSpan ? kMinViewportSpanS : maxSpan;
 
   void setViewport(double t0, double t1) {
-    var span = (t1 - t0).clamp(kMinViewportSpanS, durationS);
+    var span = (t1 - t0).clamp(_minSpan(durationS), durationS);
     var start = t0;
     if (start < 0) start = 0;
     if (start + span > durationS) start = durationS - span;
@@ -592,10 +632,8 @@ class AnalysisController extends ChangeNotifier {
   }
 
   void zoomAbout(double focalT, double factor) {
-    final span = (viewport.span * factor).clamp(
-      kMinViewportSpanS,
-      durationS <= 0 ? 1 : durationS,
-    );
+    final maxSpan = durationS <= 0 ? 1.0 : durationS;
+    final span = (viewport.span * factor).clamp(_minSpan(maxSpan), maxSpan);
     final ratio = viewport.span == 0
         ? 0.5
         : (focalT - viewport.t0) / viewport.span;
@@ -607,7 +645,7 @@ class AnalysisController extends ChangeNotifier {
 
   void zoomToFit() => setViewport(0, durationS);
 
-  /// Zoom to the selection with 5% context either side.
+  /// Adds 5% of context on either side.
   void zoomToSelection() {
     final sel = selection;
     if (sel == null || sel.span <= 0) return;
@@ -615,7 +653,7 @@ class AnalysisController extends ChangeNotifier {
     setViewport(sel.t0 - pad, sel.t1 + pad);
   }
 
-  // ---- cursor / selection -------------------------------------------------
+  // Cursor and selection
 
   void setCursor(double t, {double? freqHz}) {
     cursorTimeS = t.clamp(0.0, durationS);
@@ -624,9 +662,22 @@ class AnalysisController extends ChangeNotifier {
     _notify();
   }
 
+  /// The playhead while the sound plays, the cursor otherwise.
+  double? get lineTimeS {
+    final p = activePlayback;
+    return p != null && p.playing.value
+        ? p.position.value.inMicroseconds / 1e6
+        : cursorTimeS;
+  }
+
+  void _returnToCursor() {
+    activePlayback?.seek(_toDuration(cursorTimeS ?? 0));
+    _notify();
+  }
+
   double? cursorFreqHz;
 
-  // ---- readout ------------------------------------------------------------
+  // Readout
 
   int? _nearestIndex(Float64List times, double t) {
     if (times.isEmpty) return null;
@@ -635,6 +686,10 @@ class AnalysisController extends ChangeNotifier {
     if (i < 0 || i >= times.length) return null;
     return i;
   }
+
+  /// Whether there is an F0 frame at [t], voiced or not.
+  bool hasF0At(double t) =>
+      f0Track != null && _nearestIndex(f0Track!.timesS, t) != null;
 
   /// F0 at the frame nearest [t]; null when unvoiced or not computed.
   double? f0At(double t) {
@@ -655,8 +710,7 @@ class AnalysisController extends ChangeNotifier {
     return db.isFinite && db > -250 ? db : null;
   }
 
-  /// Formants at the frame nearest [t]; zeros (missing) are skipped but
-  /// positions are kept, so index 0 is always F1 and so on.
+  /// Formants at the frame nearest [t], F1 first; null where one is missing.
   List<double?> formantsAt(double t) {
     final track = formantTrack;
     if (track == null) return const [];
@@ -669,15 +723,37 @@ class AnalysisController extends ChangeNotifier {
     });
   }
 
+  /// Formants of frames this far below the loudest are neither plotted nor
+  /// read out. The exports keep them.
+  static const formantDynamicRangeDb = 30.0;
+
+  rust.IntensityTrackData? _loudestOf;
+  double _loudestDb = double.negativeInfinity;
+
+  bool tooQuietForFormants(double t) {
+    final track = intensityTrack;
+    if (track == null || track.timesS.length < 2) return false;
+    if (!identical(track, _loudestOf)) {
+      _loudestOf = track;
+      _loudestDb = double.negativeInfinity;
+      for (final db in track.db) {
+        if (db.isFinite && db > _loudestDb) _loudestDb = db;
+      }
+    }
+    final start = track.timesS[0];
+    final step = track.timesS[1] - start;
+    final i = ((t - start) / step).round().clamp(0, track.db.length - 1);
+    return !(track.db[i] >= _loudestDb - formantDynamicRangeDb);
+  }
+
   void setSelection(TimeSelection? s) {
     selection = s;
     _notify();
   }
 
-  // ---- annotation ---------------------------------------------------------
+  // Annotation
 
-  /// Loads the sibling TextGrid if one exists. Failures are recorded but
-  /// never fail the recording itself.
+  /// Loads the TextGrid beside the WAV, if there is one.
   Future<void> _loadAnnotation(String absWav) async {
     annotationPath = p.setExtension(absWav, '.TextGrid');
     try {
@@ -692,42 +768,138 @@ class AnalysisController extends ChangeNotifier {
     }
   }
 
-  /// Copies [sourcePath] alongside the WAV and loads it, replacing any
-  /// current annotation. Returns an error message, or null on success.
-  Future<String?> importTextGrid(String sourcePath) async {
-    final target = annotationPath;
-    if (target == null) return 'Recording is not open';
+  static String draftPath(String absWav) =>
+      p.setExtension(absWav, '.draft.TextGrid');
+
+  Future<void> _findDraft(String absWav) async {
     try {
-      final data = await rust.readTextGrid(path: sourcePath); // validate first
-      await writeAnnotation(path: target, data: data);
-      annotation = AnnotationEditor(AnnotationDoc.fromTextGrid(data));
-      activeTier = 0;
-      annotationError = null;
-      _notify();
-      return null;
-    } catch (e) {
-      return '$e';
+      final file = File(draftPath(absWav));
+      if (await file.exists()) {
+        unsavedDraft = await rust.readTextGrid(path: file.path);
+      }
+    } catch (_) {
+      // Unreadable; the next draft replaces it.
     }
   }
 
-  /// Boundary (interval tier) or point selected by a nearby tap; target of
-  /// Delete and shown emphasized. Cleared by edits that invalidate indices.
+  void takeDraft() {
+    final draft = unsavedDraft;
+    if (draft == null) return;
+    unsavedDraft = null;
+    annotation = AnnotationEditor.unsaved(AnnotationDoc.fromTextGrid(draft));
+    activeTier = 0;
+    annotationHit = null;
+    _notify();
+  }
+
+  /// Drops unsaved edits and their draft.
+  Future<void> discardDraft() {
+    _draftTimer?.cancel();
+    unsavedDraft = null;
+    _drafted = annotation?.doc;
+    final abs = _absolutePath;
+    if (abs == null) return Future.value();
+    return _draftSave = _draftSave.then((_) async {
+      try {
+        await File(draftPath(abs)).delete();
+      } on FileSystemException {
+        // There was none.
+      }
+    });
+  }
+
+  /// Writes unsaved edits to the draft now.
+  Future<void> saveDraft() {
+    _draftTimer?.cancel();
+    final abs = _absolutePath;
+    final ed = annotation;
+    if (abs == null || ed == null || !ed.dirty || identical(ed.doc, _drafted)) {
+      return _draftSave;
+    }
+    final doc = _drafted = ed.doc;
+    return _draftSave = _draftSave.then((_) async {
+      try {
+        await writeDraft(path: draftPath(abs), data: doc.toTextGrid());
+      } catch (_) {
+        // The next change tries again.
+        _drafted = null;
+      }
+    });
+  }
+
+  /// Completes when the draft has been written or deleted.
+  Future<void> get draftSettled => _draftSave;
+
+  void _scheduleDraft() {
+    final ed = annotation;
+    if (_absolutePath == null || ed == null || unsavedDraft != null) return;
+    if (identical(ed.doc, _drafted)) return;
+    if (!ed.dirty) {
+      // Undone: the draft would bring the changes back.
+      if (_drafted != null) unawaited(discardDraft());
+      return;
+    }
+    _draftTimer?.cancel();
+    _draftTimer = Timer(draftDelay, saveDraft);
+  }
+
+  /// Waits for the pending writes, before the files are deleted.
+  Future<void> settle() async {
+    await _annotationSave;
+    await _pitchSave;
+    await _settingsSave;
+    await discardDraft();
+  }
+
+  /// Copies [sourcePath] beside the WAV and loads it. Returns the error, or
+  /// null. [acceptLonger] is asked when the TextGrid ends after the recording.
+  Future<Object?> importTextGrid(
+    String sourcePath, {
+    Future<bool> Function(double endS)? acceptLonger,
+  }) async {
+    final target = annotationPath;
+    if (target == null) return AnnotationProblem.recordingNotOpen;
+    final rust.TextGridData data;
+    try {
+      data = await rust.readTextGrid(path: sourcePath);
+    } catch (e) {
+      if (kDebugMode) debugPrint('import of $sourcePath: $e');
+      return AnnotationProblem.notATextGrid;
+    }
+    if (acceptLonger != null &&
+        data.xmax > durationS + kSoundEdgeToleranceS &&
+        !await acceptLonger(data.xmax)) {
+      return AnnotationProblem.declined;
+    }
+    try {
+      await writeAnnotation(path: target, data: data);
+      annotation = AnnotationEditor(AnnotationDoc.fromTextGrid(data));
+      activeTier = 0;
+      annotationHit = null;
+      annotationDrag = null;
+      annotationError = null;
+      unawaited(discardDraft());
+      _notify();
+      return null;
+    } catch (e) {
+      return e;
+    }
+  }
+
+  /// Selected boundary or point, which Delete removes.
   AnnotationHit? annotationHit;
 
-  /// Live boundary/point drag preview; committed to the editor as a single
-  /// operation (one undo step) on [endAnnotationDrag].
+  /// Drag preview; [endAnnotationDrag] commits it as one undo step.
   AnnotationDrag? annotationDrag;
 
-  /// Tap on tier [tier] at time [t]: activates the tier. Within [tolS] of an
-  /// interior boundary or point, selects it (cursor snaps to it); otherwise
-  /// on an interval tier selects the tapped interval, on a point tier moves
-  /// the cursor. Annotation taps do not seek playback, keeping this logic
-  /// plugin-free.
+  /// Tap on tier [tier] at [t]: selects the boundary or point within [tolS],
+  /// or else the interval, and moves the cursor and the playhead.
   void annotationTap(int tier, double t, {double tolS = 0}) {
     final doc = annotation?.doc;
     if (doc == null || tier < 0 || tier >= doc.tiers.length) return;
     activeTier = tier;
     annotationHit = null;
+    cursorFreqHz = null;
     switch (doc.tiers[tier]) {
       case IntervalTierModel it:
         for (var j = 1; j < it.intervals.length; j++) {
@@ -735,7 +907,7 @@ class AnalysisController extends ChangeNotifier {
           if ((b - t).abs() <= tolS) {
             annotationHit = AnnotationHit(tier: tier, index: j, isPoint: false);
             cursorTimeS = b.clamp(0.0, durationS);
-            _notify();
+            _returnToCursor();
             return;
           }
         }
@@ -770,10 +942,10 @@ class AnalysisController extends ChangeNotifier {
           durationS,
         );
     }
-    _notify();
+    _returnToCursor();
   }
 
-  /// Removes the selected boundary (merging its intervals) or point.
+  /// Removes the selected boundary or point.
   bool annotationDeleteHit() {
     final ed = annotation;
     final hit = annotationHit;
@@ -788,11 +960,10 @@ class AnalysisController extends ChangeNotifier {
     return ok;
   }
 
-  /// Inserts a boundary (interval tier) or an empty point (point tier) at
-  /// the cursor on the active tier.
+  /// Inserts a boundary or an empty point at the cursor on the active tier.
   bool annotationInsertAtCursor() {
     final ed = annotation;
-    final t = cursorTimeS;
+    final t = lineTimeS;
     if (ed == null || t == null) return false;
     if (activeTier < 0 || activeTier >= ed.doc.tiers.length) return false;
     final ok = switch (ed.doc.tiers[activeTier]) {
@@ -800,10 +971,25 @@ class AnalysisController extends ChangeNotifier {
       PointTierModel() => ed.addPoint(activeTier, t, ''),
     };
     if (ok) {
-      annotationHit = null;
+      annotationHit = _hitAt(ed.doc, activeTier, t);
       _notify();
     }
     return ok;
+  }
+
+  /// The mark just made at [t].
+  AnnotationHit? _hitAt(AnnotationDoc doc, int tier, double t) {
+    final (times, isPoint) = switch (doc.tiers[tier]) {
+      IntervalTierModel(:final intervals) => (
+        [for (final iv in intervals) iv.xmin],
+        false,
+      ),
+      PointTierModel(:final points) => ([for (final q in points) q.time], true),
+    };
+    final i = times.indexWhere((x) => (x - t).abs() < 1e-9);
+    return i < (isPoint ? 0 : 1)
+        ? null
+        : AnnotationHit(tier: tier, index: i, isPoint: isPoint);
   }
 
   bool annotationSetLabel(int tier, int index, bool isPoint, String text) {
@@ -817,6 +1003,7 @@ class AnalysisController extends ChangeNotifier {
   }
 
   bool annotationUndo() {
+    annotationDrag = null;
     final ok = annotation?.undo() ?? false;
     if (ok) {
       annotationHit = null;
@@ -826,6 +1013,7 @@ class AnalysisController extends ChangeNotifier {
   }
 
   bool annotationRedo() {
+    annotationDrag = null;
     final ok = annotation?.redo() ?? false;
     if (ok) {
       annotationHit = null;
@@ -834,7 +1022,7 @@ class AnalysisController extends ChangeNotifier {
     return ok;
   }
 
-  /// Starts dragging interior boundary/point [index] on [tier]; selects it.
+  /// Starts a drag and selects the boundary or point.
   void startAnnotationDrag(int tier, int index, {required bool isPoint}) {
     final doc = annotation?.doc;
     if (doc == null || tier < 0 || tier >= doc.tiers.length) return;
@@ -858,8 +1046,8 @@ class AnalysisController extends ChangeNotifier {
     _notify();
   }
 
-  /// Moves the drag preview to [t], clamped between neighbors and snapped
-  /// to boundaries/points on other tiers within [snapTolS].
+  /// Moves the preview to [t], between its neighbors, and snaps it to marks on
+  /// other tiers within [snapTolS].
   void updateAnnotationDrag(double t, {double snapTolS = 0}) {
     final doc = annotation?.doc;
     final drag = annotationDrag;
@@ -894,43 +1082,42 @@ class AnalysisController extends ChangeNotifier {
     _notify();
   }
 
-  /// Writes the annotation to its sibling-of-the-WAV path and clears the
-  /// dirty flag. Returns an error message, or null on success.
-  Future<String?>? _annotationSave;
+  /// The save under way.
+  Future<Object?>? _annotationSave;
 
-  Future<String?> saveAnnotation() => _annotationSave ??= _saveAnnotation()
+  Future<Object?> saveAnnotation() => _annotationSave ??= _saveAnnotation()
       .whenComplete(() => _annotationSave = null);
 
-  Future<String?> _saveAnnotation() async {
+  Future<Object?> _saveAnnotation() async {
     final ed = annotation;
     final path = annotationPath;
-    if (ed == null || path == null) return 'No TextGrid to save';
+    if (ed == null || path == null) return AnnotationProblem.noTextGrid;
     final saved = ed.doc;
     try {
       await writeAnnotation(path: path, data: saved.toTextGrid());
       ed.markSaved(saved);
+      annotationError = null;
+      if (!ed.dirty) unawaited(discardDraft());
       _notify();
       return null;
     } catch (e) {
-      return '$e';
+      return e;
     }
   }
 
-  /// Writes the annotation to an arbitrary [path] (export); the dirty flag
-  /// is untouched because the sibling file still differs.
-  Future<String?> exportAnnotation(String path) async {
+  /// Writes a copy to [path]. The dirty flag stays.
+  Future<Object?> exportAnnotation(String path) async {
     final ed = annotation;
-    if (ed == null) return 'No TextGrid to export';
+    if (ed == null) return AnnotationProblem.noTextGrid;
     try {
       await rust.writeTextGrid(path: path, data: ed.doc.toTextGrid());
       return null;
     } catch (e) {
-      return '$e';
+      return e;
     }
   }
 
-  /// Replaces the annotation with a fresh single-interval-tier document
-  /// spanning the recording. Starts dirty: nothing is on disk until saved.
+  /// Starts an annotation with one empty interval tier, not saved yet.
   void newAnnotation({String tierName = 'phones'}) {
     if (durationS <= 0) return;
     annotation = AnnotationEditor.unsaved(
@@ -946,8 +1133,7 @@ class AnalysisController extends ChangeNotifier {
     _notify();
   }
 
-  /// Ends the drag; when [commit] is set, applies it as one editor
-  /// operation (one undo step).
+  /// Ends the drag; [commit] applies it as one undo step.
   void endAnnotationDrag({bool commit = true}) {
     final ed = annotation;
     final drag = annotationDrag;
@@ -963,10 +1149,9 @@ class AnalysisController extends ChangeNotifier {
     _notify();
   }
 
-  // ---- waveform envelope --------------------------------------------------
+  // Waveform envelope
 
-  /// Called by the waveform view with its current pixel width; refreshes
-  /// the envelope for the settled viewport.
+  /// Called by the waveform view with its width in pixels.
   void requestEnvelope(int buckets) {
     if (buckets <= 0 || _sound == null) return;
     _requestedBuckets = buckets;
@@ -988,9 +1173,9 @@ class AnalysisController extends ChangeNotifier {
     _refreshSpectrogram();
   }
 
-  // ---- spectrogram --------------------------------------------------------
+  // Spectrogram
 
-  /// Called by the spectrogram view with its pixel width.
+  /// Called by the spectrogram view with its width in pixels.
   void requestSpectrogram(int px) {
     if (px <= 0 || _sound == null) return;
     _sgWidthPx = px;
@@ -1001,8 +1186,8 @@ class AnalysisController extends ChangeNotifier {
     }
   }
 
-  /// Time step snapped to doubling levels of the configured minimum, so
-  /// pans and small zooms reuse cached images.
+  /// The minimum step, doubled until it reaches [raw]: small zooms reuse
+  /// cached images.
   double _quantizedStep(double raw) {
     var s = sgMinTimeStepS;
     while (s < raw) {
@@ -1084,24 +1269,35 @@ class AnalysisController extends ChangeNotifier {
       );
       if (_disposed || gen != _envelopeGeneration) return;
       envelope = EnvelopeSlice(vp.t0, vp.t1, data);
+      if (vp.t0 <= 0 && vp.t1 >= durationS) {
+        var peak = 0.0;
+        for (final v in data.min.followedBy(data.max)) {
+          peak = math.max(peak, v.abs());
+        }
+        peakDbfs = 20 * math.log(peak) / math.ln10;
+      }
       _notify();
     } catch (_) {
-      // Sound disposed mid-flight or transient failure; next settle retries.
+      // Disposed or transient failure; the next settle retries.
     }
   }
 
-  // ---- playback -----------------------------------------------------------
+  // Playback
 
   Future<void> togglePlay() async {
     if (playback.playing.value) {
       await playback.pause();
+      // The cursor stays where the sound stopped.
+      cursorTimeS = playback.position.value.inMicroseconds / 1e6;
+      cursorFreqHz = null;
+      _notify();
     } else {
       final from = cursorTimeS;
       await playback.play(from: from == null ? null : _toDuration(from));
     }
   }
 
-  /// When set, [playSelection] repeats the selection until paused.
+  /// Repeats the selection until paused.
   bool loopSelection = false;
 
   void toggleLoopSelection() {
@@ -1109,7 +1305,7 @@ class AnalysisController extends ChangeNotifier {
     _notify();
   }
 
-  /// Play exactly the selected interval (looped when [loopSelection]).
+  /// Plays the selection, over and over with [loopSelection].
   Future<void> playSelection() async {
     final sel = selection;
     if (sel == null || sel.span <= 0) return;
@@ -1124,13 +1320,16 @@ class AnalysisController extends ChangeNotifier {
       Duration(microseconds: (seconds * 1e6).round());
 
   void _notify() {
-    if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    _scheduleDraft();
+    notifyListeners();
   }
 
   @override
   void dispose() {
     _disposed = true;
     _settleTimer?.cancel();
+    _draftTimer?.cancel();
     spectrogramImage = null;
     _sgCache.clear();
     _playback?.dispose();

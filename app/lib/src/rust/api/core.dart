@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `formant_to_data`, `spectrogram_to_data`, `voice_report_data`
+// These functions are ignored because they are not marked as `pub`: `formant_params`, `formant_to_data`, `spectrogram_to_data`, `voice_report_data`
 
 String coreVersion() => RustLib.instance.api.crateApiCoreCoreVersion();
 
@@ -74,16 +74,20 @@ Future<SpectrogramData> computeSpectrogram({
   preEmphasisHz: preEmphasisHz,
 );
 
+/// `max_bandwidth_hz` drops wider poles before the formants are numbered;
+/// without it, every pole in band is reported.
 Future<FormantTrackData> formantTrack({
   required String path,
   required double timeStepS,
   required int maxFormants,
   required double ceilingHz,
+  double? maxBandwidthHz,
 }) => RustLib.instance.api.crateApiCoreFormantTrack(
   path: path,
   timeStepS: timeStepS,
   maxFormants: maxFormants,
   ceilingHz: ceilingHz,
+  maxBandwidthHz: maxBandwidthHz,
 );
 
 Future<TextGridData> readTextGrid({required String path}) =>
@@ -106,8 +110,7 @@ abstract class Sound implements RustOpaqueInterface {
     required int nBuckets,
   });
 
-  /// Write `[t0_s, t1_s]` (clamped) as a 16-bit mono WAV at `path` —
-  /// Praat's "extract selection", for building stimuli and examples.
+  /// Write `[t0_s, t1_s]` (clamped) as a 16-bit mono WAV at `path`.
   Future<void> exportRangeWav({
     required double t0S,
     required double t1S,
@@ -126,10 +129,12 @@ abstract class Sound implements RustOpaqueInterface {
     required double f0MaxHz,
   });
 
+  /// See `formant_track` for `max_bandwidth_hz`.
   Future<FormantTrackData> formants({
     required double timeStepS,
     required int maxFormants,
     required double ceilingHz,
+    double? maxBandwidthHz,
   });
 
   Future<IntensityTrackData> intensity({
@@ -151,13 +156,11 @@ abstract class Sound implements RustOpaqueInterface {
     required double preEmphasisHz,
   });
 
-  /// Voice report over `[t0_s, t1_s]` (clamped to the file). An empty or
-  /// inverted range yields an empty report rather than an error, so the
-  /// UI can treat "nothing analyzable" uniformly with "too short".
+  /// Voice report over `[t0_s, t1_s]`, clamped to the file; empty for an
+  /// empty or inverted range.
   ///
-  /// `f0`, when given, is the whole recording's displayed track, manual
-  /// corrections included; its frames inside the range drive the glottal
-  /// pulses and the F0 summary. Without it the range is tracked afresh.
+  /// `f0` is the displayed track of the whole recording, with its manual
+  /// corrections. Without it the range is tracked again.
   Future<VoiceReportData> voiceReport({
     required double t0S,
     required double t1S,
@@ -321,7 +324,8 @@ class QualityData {
   /// Percentage of samples at or above one step below full scale.
   final double clippedPct;
 
-  /// Percentile-based SNR estimate in dB; None for silent/too-short files.
+  /// Percentile-based SNR estimate in dB; None for files that are silent, too
+  /// short or without quiet parts.
   final double? estSnrDb;
 
   const QualityData({
@@ -409,9 +413,8 @@ class TextGridData {
           tiers == other.tiers;
 }
 
-/// One annotation tier, flattened for the bridge. For interval tiers,
-/// `xmins`/`xmaxs`/`texts` run in parallel; for point tiers `xmins` holds
-/// the point times and `xmaxs` is empty.
+/// One annotation tier. In interval tiers `xmins`, `xmaxs` and `texts` run in
+/// parallel; in point tiers `xmins` holds the times and `xmaxs` is empty.
 class TextGridTierData {
   final bool isPoint;
   final String name;

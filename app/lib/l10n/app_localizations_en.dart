@@ -21,12 +21,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get record => 'Record';
 
   @override
-  String get recordingPaused => 'Paused · Stop';
-
-  @override
-  String clippingWarning(String elapsed) {
-    return '$elapsed · clipping!';
-  }
+  String get recordingPaused => 'Paused, stop';
 
   @override
   String get stop => 'Stop';
@@ -50,6 +45,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get microphonePermissionDenied => 'Microphone permission denied';
 
   @override
+  String get openSystemSettings => 'System settings';
+
+  @override
   String get noRecordingsYet => 'No recordings yet';
 
   @override
@@ -64,11 +62,148 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get rescanTooltip => 'Rescan recordings folder';
+  String get recordingNotification => 'Recording';
 
   @override
-  String rescanResult(int count) {
-    return 'Rescan: $count file(s) added';
+  String get recordingPausedNotification => 'Recording paused';
+
+  @override
+  String get recordingInterrupted =>
+      'A call or another app has interrupted the recording. What was recorded until then is kept.';
+
+  @override
+  String get recordingInProgress =>
+      'A recording is running. Stop it before leaving.';
+
+  @override
+  String get recordingStoppedTitle => 'The recording has stopped';
+
+  @override
+  String recordingStoppedSaved(String error) {
+    return 'The recorder failed. What was recorded until then is in the library.\n\n$error';
+  }
+
+  @override
+  String recordingStoppedKept(String error) {
+    return 'The recorder failed. What was recorded until then is on this device, but it could not be added to the library. It will be added the next time openphon is opened.\n\n$error';
+  }
+
+  @override
+  String recordingStoppedLost(String error) {
+    return 'The recorder failed before any audio was stored.\n\n$error';
+  }
+
+  @override
+  String recordingTooLong(int minutes) {
+    return 'openphon can only analyze recordings of up to $minutes min. This one is still being saved and can be exported.';
+  }
+
+  @override
+  String recoveredTakes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count recordings that had not been stored in the library have been recovered.',
+      one:
+          '1 recording that had not been stored in the library has been recovered.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String recoveredTakeName(String stamp) {
+    return 'Recovered recording $stamp';
+  }
+
+  @override
+  String libraryUnreadable(String error) {
+    return 'The library could not be read. The recordings are still on this device.\n\n$error';
+  }
+
+  @override
+  String get backupIncompleteTitle => 'Some recordings are not in the backup';
+
+  @override
+  String backupIncompleteBody(String names) {
+    return 'These could not be read:\n\n$names';
+  }
+
+  @override
+  String get backupUnsavedTitle => 'Unsaved changes are not in the backup';
+
+  @override
+  String backupUnsavedBody(String names) {
+    return 'The unsaved annotation changes of these recordings are not in the backup. To recover them, open each recording:\n\n$names';
+  }
+
+  @override
+  String get backupAudio => 'audio';
+
+  @override
+  String get backupPitchEdits => 'F0 corrections';
+
+  @override
+  String get backupSettings => 'analysis settings';
+
+  @override
+  String get backupNothingReadable => 'None of the recordings could be read.';
+
+  @override
+  String get backupFileType => 'openphon backup';
+
+  @override
+  String get continueAction => 'Continue';
+
+  @override
+  String get inputClipping => 'Clipping';
+
+  @override
+  String withUnsavedChanges(String name) {
+    return '$name, unsaved changes';
+  }
+
+  @override
+  String get inputLevel => 'Input level';
+
+  @override
+  String inputLevelValue(String db) {
+    return '$db dBFS';
+  }
+
+  @override
+  String get searchRecordings => 'Search recordings';
+
+  @override
+  String get clearSearch => 'Clear search';
+
+  @override
+  String noSearchResults(String query) {
+    return 'No recording name contains “$query”';
+  }
+
+  @override
+  String get channelsMono => 'mono';
+
+  @override
+  String get channelsStereo => 'stereo';
+
+  @override
+  String channelsMany(int count) {
+    return '$count channels';
+  }
+
+  @override
+  String qualityClipped(String percent) {
+    return '$percent% clipped';
+  }
+
+  @override
+  String get qualitySilent => 'almost silent';
+
+  @override
+  String qualitySnr(int db) {
+    return 'SNR ~$db dB';
   }
 
   @override
@@ -79,13 +214,40 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String importResultOk(int count) {
-    return 'Imported $count file(s)';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Imported $count files',
+      one: 'Imported 1 file',
+    );
+    return '$_temp0';
   }
 
   @override
-  String importResultSkipped(int count, int skipped) {
-    return 'Imported $count, skipped $skipped. Supported formats: 16-, 24- or 32-bit PCM WAV and 32-bit float WAV.';
+  String get importReportTitle => 'Import report';
+
+  @override
+  String get notImported => 'Not imported:';
+
+  @override
+  String wavCutShort(String actual, String declared) {
+    return 'The file is incomplete: it holds $actual s of the $declared s in its header.';
   }
+
+  @override
+  String get errorWav => 'The file is not a valid WAV.';
+
+  @override
+  String get errorWavFormat =>
+      'Supported formats: 16-, 24- or 32-bit PCM WAV and 32-bit float WAV.';
+
+  @override
+  String errorTooLong(String minutes, String limit) {
+    return 'It lasts $minutes min. openphon can open up to $limit min at this sample rate.';
+  }
+
+  @override
+  String get errorTextGrid => 'The file is not a valid TextGrid.';
 
   @override
   String get recordingActions => 'Recording actions';
@@ -109,7 +271,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deleteRecordingBody =>
-      'The audio file and its TextGrid annotations are removed permanently.';
+      'The audio file, its TextGrid annotations and its F0 corrections are removed permanently.';
 
   @override
   String get cancel => 'Cancel';
@@ -154,6 +316,23 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get exportSave => 'Save to this device…';
+
+  @override
+  String get exportShare => 'Share…';
+
+  @override
+  String filesSaved(int count, String names) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Files saved: $names',
+      one: 'File saved: $names',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String couldNotOpenRecording(String error) {
     return 'Could not open recording:\n$error';
   }
@@ -169,14 +348,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String selectionSpan(String span) {
-    return 'sel $span s';
+    return 'Selection $span s';
   }
 
   @override
   String get zoomToSelection => 'Zoom to selection';
 
   @override
-  String get zoomToFit => 'Zoom to fit';
+  String get zoomToFit => 'Show the whole recording';
 
   @override
   String get analysisSettingsTooltip => 'Analysis settings';
@@ -185,22 +364,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get clearSelection => 'Clear selection';
 
   @override
-  String get undoTooltip => 'Undo (Ctrl+Z)';
+  String get undoTooltip => 'Undo';
 
   @override
-  String get redoTooltip => 'Redo (Ctrl+Y)';
+  String get redoTooltip => 'Redo';
 
   @override
-  String get insertBoundaryTooltip => 'Insert boundary at cursor (Enter)';
+  String get insertBoundaryTooltip => 'Insert boundary at cursor';
 
   @override
-  String get deleteBoundaryTooltip => 'Delete selected boundary (Del)';
+  String get deleteBoundaryTooltip => 'Delete selected boundary';
+
+  @override
+  String get keyEnter => 'Enter';
+
+  @override
+  String get keyDelete => 'Del';
 
   @override
   String get textGridMenu => 'TextGrid';
 
   @override
-  String get saveTextGridMenu => 'Save TextGrid (Ctrl+S)';
+  String get saveTextGridMenu => 'Save TextGrid';
 
   @override
   String get exportTextGridMenu => 'Export TextGrid…';
@@ -218,8 +403,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noLabelledIntervals => 'No labelled intervals on the tier';
 
   @override
+  String intervalsPastEnd(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count intervals that go past the end of the recording were not measured.',
+      one:
+          '1 interval that goes past the end of the recording was not measured.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String measurementsExported(int count) {
-    return 'Exported measurements for $count interval(s)';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Exported measurements for $count intervals',
+      one: 'Exported measurements for 1 interval',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -231,12 +435,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get noAnnotatedRecordings =>
-      'No recordings with labelled interval tiers in the library';
-
-  @override
   String libraryMeasurementsExported(int count, int files) {
-    return 'Exported $count row(s) from $files recording(s)';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count rows',
+      one: '1 row',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      files,
+      locale: localeName,
+      other: '$files recordings',
+      one: '1 recording',
+    );
+    return 'Exported $_temp0 from $_temp1';
   }
 
   @override
@@ -262,6 +474,35 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get noTextGridOpen => 'there is no TextGrid';
+
+  @override
+  String get recordingNotOpen => 'the recording is not open';
+
+  @override
+  String get recordingFileMissing =>
+      'the audio file of this recording cannot be found';
+
+  @override
+  String get draftFoundTitle => 'Recover unsaved changes?';
+
+  @override
+  String get draftFoundBody =>
+      'openphon was closed before the annotation of this recording was saved.';
+
+  @override
+  String get recover => 'Recover';
+
+  @override
+  String textGridUnreadable(String error) {
+    return 'The TextGrid of this recording could not be read: $error';
+  }
+
+  @override
+  String get replaceUnreadableBody =>
+      'This recording has a TextGrid that openphon could not read. Saving another one overwrites it.';
+
+  @override
   String get replaceTextGridTitle => 'Replace current TextGrid?';
 
   @override
@@ -273,6 +514,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'This discards the current annotations (the file on disk is only overwritten when you save).';
 
   @override
+  String get longerTextGridTitle => 'TextGrid longer than the recording';
+
+  @override
+  String longerTextGridBody(String grid, String recording) {
+    return 'The TextGrid ends at $grid s and the recording at $recording s. It may belong to another recording. Intervals that go past the end of the recording will not be measured.';
+  }
+
+  @override
+  String get importAnyway => 'Import';
+
+  @override
   String get replace => 'Replace';
 
   @override
@@ -280,6 +532,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get unvoiced => 'unvoiced';
+
+  @override
+  String readoutTime(String time) {
+    return 'Cursor $time s';
+  }
+
+  @override
+  String readoutCursor(String time, String hz) {
+    return 'Cursor $time s, $hz Hz';
+  }
+
+  @override
+  String readoutIntensity(String value) {
+    return 'Intensity $value';
+  }
 
   @override
   String get waveformSemantics => 'Waveform';
@@ -295,6 +562,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settings => 'Settings';
+
+  @override
+  String get language => 'Language';
 
   @override
   String get appearance => 'Appearance';
@@ -328,11 +598,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aboutOpenphon => 'About openphon';
 
   @override
-  String get aboutVersion => '0.1.0 (pre-release)';
+  String aboutVersion(String version) {
+    return '$version (pre-release)';
+  }
 
   @override
   String get aboutLegalese =>
-      'Apache-2.0. Analysis runs on this device. Recordings are shared only when you export them.\n\nIf you use openphon in research, please cite: Machado de Souza, E. openphon [Computer software]. University of Salamanca. https://github.com/emmachados/openphon';
+      'Apache-2.0. Analysis runs on this device. Recordings are shared only when you export them.\n\nIf you use openphon in research, please cite: Machado de Souza, E. openphon [Computer software]. University of Salamanca. https://doi.org/10.5281/zenodo.23100641';
 
   @override
   String get sheetSpectrogram => 'Spectrogram';
@@ -389,12 +661,39 @@ class AppLocalizationsEn extends AppLocalizations {
   String get presetHighVisibility => 'High visibility';
 
   @override
+  String get oneColorPerFormant => 'One color per formant';
+
+  @override
   String get markSize => 'Mark size';
 
   @override
-  String colorOptionSemantics(String track) {
-    return 'Color option for $track';
+  String colorOptionSemantics(String track, String color) {
+    return 'Color option for $track: $color';
   }
+
+  @override
+  String get colorDarkBlue => 'dark blue';
+
+  @override
+  String get colorRed => 'red';
+
+  @override
+  String get colorOlive => 'olive green';
+
+  @override
+  String get colorBlue => 'blue';
+
+  @override
+  String get colorVermillion => 'vermilion';
+
+  @override
+  String get colorOrange => 'orange';
+
+  @override
+  String get colorGreen => 'green';
+
+  @override
+  String get colorPink => 'pink';
 
   @override
   String get minTimeStep => 'Min time step';
@@ -421,7 +720,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ceiling => 'Ceiling';
 
   @override
+  String get formantCeiling => 'Ceiling';
+
+  @override
   String get count => 'Count';
+
+  @override
+  String formantBandwidthFilter(String limit) {
+    return 'Discard formants with a bandwidth over $limit Hz';
+  }
+
+  @override
+  String get formantBandwidthFilterHint =>
+      'If F2 is discarded, F3 becomes F2. Praat keeps both.';
 
   @override
   String get minimumPitch => 'Minimum pitch';
@@ -497,7 +808,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String backupDone(int count) {
-    return 'Backed up $count recording(s) in a restorable ZIP archive';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Backed up $count recordings',
+      one: 'Backed up 1 recording',
+    );
+    return '$_temp0 in a restorable ZIP archive';
   }
 
   @override
@@ -513,15 +830,84 @@ class AppLocalizationsEn extends AppLocalizations {
   String get close => 'Close';
 
   @override
-  String get editPitchTooltip => 'Edit pitch';
+  String get tabView => 'View';
+
+  @override
+  String get tabAnnotate => 'Annotate';
+
+  @override
+  String get tabF0 => 'F0';
+
+  @override
+  String get tabMeasure => 'Measure';
+
+  @override
+  String get toolZoomIn => 'Zoom in';
+
+  @override
+  String get toolShowAll => 'Show all';
+
+  @override
+  String get toolBoundary => 'Boundary';
+
+  @override
+  String get annotateHint => 'To annotate, create or import a TextGrid.';
+
+  @override
+  String get toolOctaveDown => '−1 octave';
+
+  @override
+  String get toolOctaveUp => '+1 octave';
+
+  @override
+  String get toolUnvoiced => 'Unvoiced';
+
+  @override
+  String get toolVoiced => 'Voiced';
+
+  @override
+  String get toolRevert => 'Revert';
+
+  @override
+  String get toolReport => 'Report';
+
+  @override
+  String get toolExport => 'Export';
+
+  @override
+  String get saveWavNeedsSelection => 'To save a WAV, select a stretch.';
+
+  @override
+  String get exportAndSaveWavNeeds =>
+      'Export needs a TextGrid; Save WAV, a selected stretch.';
+
+  @override
+  String get exportNeedsTextGrid =>
+      'To export, create or import a TextGrid in Annotate.';
+
+  @override
+  String get toolSaveWav => 'Save WAV';
+
+  @override
+  String get editPitchTooltip => 'Edit F0';
 
   @override
   String get pitchEditHint =>
       'Tap a candidate to choose it, or select a stretch.';
 
   @override
+  String get pitchEditHintZoom =>
+      'Spread two fingers to see candidates, or select a stretch.';
+
+  @override
   String pitchEditedFrames(int count) {
-    return '$count edited frame(s)';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count edited frames',
+      one: '1 edited frame',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -538,9 +924,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get revertPitchTooltip => 'Revert to automatic (selection)';
-
-  @override
-  String get exitPitchEditTooltip => 'Stop editing pitch';
 
   @override
   String pitchEditsOtherSettings(String step, String floor, String ceiling) {
@@ -568,11 +951,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The stored corrections for this recording will be deleted.';
 
   @override
-  String skippedPitchEditMismatch(int count) {
-    return '$count recording(s) skipped: their pitch edits were made at non-default pitch settings';
-  }
-
-  @override
   String get analysisIncomplete =>
       'Measurements are unavailable until all analyses finish.';
 
@@ -592,8 +970,24 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get almostSilentNotice =>
+      'Almost silent recording: the spectrogram exaggerates the noise and formants are not shown.';
+
+  @override
   String get analysisPitchBlocked =>
       'Resolve the saved pitch corrections before exporting measurements.';
+
+  @override
+  String get enterNumber => 'Enter a number';
+
+  @override
+  String valueRange(String low, String high) {
+    return '$low to $high';
+  }
+
+  @override
+  String get annotationsChanged =>
+      'The annotation changed while it was being saved.';
 
   @override
   String get invalidPitchRange =>
@@ -626,11 +1020,34 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String batchFailed(String error) {
+    return 'Could not be measured: $error';
+  }
+
+  @override
   String get batchExportReportTitle => 'Library measurement report';
 
   @override
   String batchExportReportBody(int rows, int files, int excluded) {
-    return '$rows rows from $files recordings; $excluded recordings excluded. Export includes a JSON record of the settings, source checksums and every exclusion.';
+    String _temp0 = intl.Intl.pluralLogic(
+      rows,
+      locale: localeName,
+      other: '$rows rows',
+      one: '1 row',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      files,
+      locale: localeName,
+      other: '$files recordings',
+      one: '1 recording',
+    );
+    String _temp2 = intl.Intl.pluralLogic(
+      excluded,
+      locale: localeName,
+      other: '$excluded recordings',
+      one: '1 recording',
+    );
+    return '$_temp0 from $_temp1; $_temp2 excluded. Export includes a JSON record of the settings, source checksums and every exclusion.';
   }
 
   @override
@@ -643,6 +1060,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get preparingLibraryBackup => 'Preparing library backup…';
 
   @override
+  String get preparingLibraryMeasurements => 'Preparing library measurements…';
+
+  @override
   String get validatingLibraryBackup => 'Validating every backup file…';
 
   @override
@@ -652,8 +1072,44 @@ class AppLocalizationsEn extends AppLocalizations {
   String get selectOneBackup => 'Select one openphon ZIP backup at a time.';
 
   @override
+  String get errorNoSpace => 'There is not enough free space.';
+
+  @override
+  String get errorNotBackup =>
+      'The file is not an openphon backup, or it is incomplete.';
+
+  @override
+  String get errorNewerBackup =>
+      'The backup was made with a later version of openphon.';
+
+  @override
+  String get errorDamagedBackup =>
+      'The backup is damaged. Nothing has been restored.';
+
+  @override
+  String get restoreRepeatedTitle =>
+      'Some recordings are already in the library';
+
+  @override
+  String restoreRepeatedBody(int total, int repeated) {
+    return 'Recordings in the backup: $total. Already in the library, with the same audio: $repeated. If you restore all of them, these will appear twice.';
+  }
+
+  @override
+  String get restoreMissing => 'Only the missing ones';
+
+  @override
+  String get restoreAll => 'Restore all';
+
+  @override
   String restoreDone(int count) {
-    return 'Restored $count recording(s). Existing recordings were retained.';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Restored $count recordings.',
+      one: 'Restored 1 recording.',
+    );
+    return '$_temp0 Existing recordings were retained.';
   }
 
   @override

@@ -1,11 +1,14 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../analysis/analysis_settings.dart';
 import '../breakpoints.dart';
+import '../numbers.dart';
 
-/// Opens the per-recording analysis settings as a bottom sheet (compact)
-/// or dialog (expanded). Returns the new settings, or null if dismissed.
+/// Shows the settings of a recording in a bottom sheet or a dialog. Returns
+/// the new ones, or null if dismissed.
 Future<AnalysisSettings?> showAnalysisSettings(
   BuildContext context,
   AnalysisSettings current,
@@ -24,17 +27,22 @@ Future<AnalysisSettings?> showAnalysisSettings(
   return showModalBottomSheet<AnalysisSettings>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     builder: (context) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: DraggableScrollableSheet(
         expand: false,
-        initialChildSize: 0.8,
+        initialChildSize: _typing(context) ? 1 : 0.8,
         builder: (context, scroll) =>
             _SettingsForm(current: current, scrollController: scroll),
       ),
     ),
   );
 }
+
+/// The keyboard takes about half of the screen.
+bool _typing(BuildContext context) =>
+    MediaQuery.viewInsetsOf(context).bottom > 0;
 
 class _SettingsForm extends StatefulWidget {
   const _SettingsForm({required this.current, this.scrollController});
@@ -47,32 +55,37 @@ class _SettingsForm extends StatefulWidget {
 }
 
 class _SettingsFormState extends State<_SettingsForm> {
-  late final Map<String, TextEditingController> _fields;
+  late final _fields = {
+    for (final MapEntry(:key, :value) in _shownValues(widget.current).entries)
+      key: TextEditingController(text: _text(value)),
+  };
+
+  static Map<String, double> _shownValues(AnalysisSettings s) => {
+    'window': s.spectrogramWindowS * 1000,
+    'maxFreq': s.spectrogramMaxFreqHz,
+    'dynRange': s.dynamicRangeDb,
+    'preEmph': s.spectrogramPreEmphasisHz,
+    'minStep': s.spectrogramMinTimeStepS * 1000,
+    'pitchFloor': s.pitchFloorHz,
+    'pitchCeil': s.pitchCeilingHz,
+    'formantCeil': s.formantCeilingHz,
+    'intMinPitch': s.intensityMinPitchHz,
+    'trackStep': s.trackTimeStepS * 1000,
+  };
+
+  String _text(double v) => v == v.roundToDouble()
+      ? '${v.round()}'
+      : AppLocalizations.of(context)!.localized('$v');
+
   late int _maxFormants;
-  String? _error;
+  late bool _bandwidthFilter;
 
   @override
   void initState() {
     super.initState();
-    final s = widget.current;
-    _fields = {
-      'window': _ctl(s.spectrogramWindowS * 1000),
-      'maxFreq': _ctl(s.spectrogramMaxFreqHz),
-      'dynRange': _ctl(s.dynamicRangeDb),
-      'preEmph': _ctl(s.spectrogramPreEmphasisHz),
-      'minStep': _ctl(s.spectrogramMinTimeStepS * 1000),
-      'pitchFloor': _ctl(s.pitchFloorHz),
-      'pitchCeil': _ctl(s.pitchCeilingHz),
-      'formantCeil': _ctl(s.formantCeilingHz),
-      'intMinPitch': _ctl(s.intensityMinPitchHz),
-      'trackStep': _ctl(s.trackTimeStepS * 1000),
-    };
-    _maxFormants = s.maxFormants;
+    _maxFormants = widget.current.maxFormants;
+    _bandwidthFilter = widget.current.formantBandwidthFilter;
   }
-
-  static TextEditingController _ctl(double v) => TextEditingController(
-    text: v == v.roundToDouble() ? '${v.round()}' : '$v',
-  );
 
   @override
   void dispose() {
@@ -82,29 +95,64 @@ class _SettingsFormState extends State<_SettingsForm> {
     super.dispose();
   }
 
-  double _value(String key, double fallback) {
-    final value = double.tryParse(_fields[key]!.text.replaceAll(',', '.'));
-    if (value == null || !value.isFinite) {
-      throw const FormatException('Enter a finite number in every field.');
+  /// Allowed values, in the unit of each field.
+  static const _ranges = <String, (double, double)>{
+    'window': (1, 100),
+    'maxFreq': (500, 22050),
+    'dynRange': (20, 120),
+    'preEmph': (0, 1000),
+    'minStep': (0.5, 50),
+    'pitchFloor': (30, 800),
+    'pitchCeil': (60, 2000),
+    'formantCeil': (3000, 11000),
+    'intMinPitch': (30, 600),
+    'trackStep': (1, 100),
+  };
+
+  final _errors = <String, String>{};
+  final _places = {for (final key in _ranges.keys) key: GlobalKey()};
+
+  double? _read(String key) =>
+      double.tryParse(_fields[key]!.text.trim().replaceAll(',', '.'));
+
+  /// A value out of range is reported and left as typed.
+  bool _check() {
+    final l10n = AppLocalizations.of(context)!;
+    String shown(double v) =>
+        v == v.roundToDouble() ? '${v.round()}' : l10n.localized('$v');
+    _errors.clear();
+    for (final MapEntry(:key, value: (low, high)) in _ranges.entries) {
+      final v = _read(key);
+      if (v == null || !v.isFinite) {
+        _errors[key] = l10n.enterNumber;
+      } else if (v < low || v > high) {
+        _errors[key] = l10n.valueRange(shown(low), shown(high));
+      }
     }
-    return value;
+    if (_errors.isEmpty && _read('pitchCeil')! <= _read('pitchFloor')!) {
+      _errors['pitchCeil'] = l10n.invalidPitchRange;
+    }
+    return _errors.isEmpty;
   }
 
   void _apply() {
-    try {
-      final next = _collect();
-      if (next.pitchCeilingHz <= next.pitchFloorHz) {
-        setState(
-          () => _error = AppLocalizations.of(context)!.invalidPitchRange,
-        );
-        return;
-      }
-      next.validate();
-      Navigator.pop(context, next);
-    } on FormatException catch (e) {
-      setState(() => _error = e.message);
+    setState(_check);
+    if (_errors.isEmpty) {
+      Navigator.pop(context, _collect());
+      return;
     }
+    final at = _places[_errors.keys.first]?.currentContext;
+    if (at != null) Scrollable.ensureVisible(at, alignment: 0.3);
   }
+
+  void _fill(AnalysisSettings s) => setState(() {
+    _errors.clear();
+    for (final MapEntry(:key, :value) in _shownValues(s).entries) {
+      _fields[key]!.text = _text(value);
+    }
+    _maxFormants = s.maxFormants;
+    _bandwidthFilter = s.formantBandwidthFilter;
+  });
 
   void _applyVoicePreset(double floor, double ceiling, double formantCeil) {
     setState(() {
@@ -114,44 +162,29 @@ class _SettingsFormState extends State<_SettingsForm> {
     });
   }
 
-  AnalysisSettings _collect() {
-    final s = widget.current;
-    return s.copyWith(
-      spectrogramWindowS: (_value('window', s.spectrogramWindowS * 1000) / 1000)
-          .clamp(0.001, 0.1),
-      spectrogramMaxFreqHz: _value(
-        'maxFreq',
-        s.spectrogramMaxFreqHz,
-      ).clamp(500, 22050),
-      dynamicRangeDb: _value('dynRange', s.dynamicRangeDb).clamp(20, 120),
-      spectrogramPreEmphasisHz: _value(
-        'preEmph',
-        s.spectrogramPreEmphasisHz,
-      ).clamp(0, 1000),
-      spectrogramMinTimeStepS:
-          (_value('minStep', s.spectrogramMinTimeStepS * 1000) / 1000).clamp(
-            0.0005,
-            0.05,
-          ),
-      pitchFloorHz: _value('pitchFloor', s.pitchFloorHz).clamp(30, 800),
-      pitchCeilingHz: _value('pitchCeil', s.pitchCeilingHz).clamp(60, 2000),
-      maxFormants: _maxFormants,
-      formantCeilingHz: _value(
-        'formantCeil',
-        s.formantCeilingHz,
-      ).clamp(3000, 11000),
-      intensityMinPitchHz: _value(
-        'intMinPitch',
-        s.intensityMinPitchHz,
-      ).clamp(30, 600),
-      trackTimeStepS: (_value('trackStep', s.trackTimeStepS * 1000) / 1000)
-          .clamp(0.001, 0.1),
-    );
-  }
+  AnalysisSettings _collect() => widget.current.copyWith(
+    spectrogramWindowS: _read('window')! / 1000,
+    spectrogramMaxFreqHz: _read('maxFreq'),
+    dynamicRangeDb: _read('dynRange'),
+    spectrogramPreEmphasisHz: _read('preEmph'),
+    spectrogramMinTimeStepS: _read('minStep')! / 1000,
+    pitchFloorHz: _read('pitchFloor'),
+    pitchCeilingHz: _read('pitchCeil'),
+    maxFormants: _maxFormants,
+    formantCeilingHz: _read('formantCeil'),
+    formantBandwidthFilter: _bandwidthFilter,
+    intensityMinPitchHz: _read('intMinPitch'),
+    trackTimeStepS: _read('trackStep')! / 1000,
+  );
+
+  /// Grows with the text size, up to the width of the sheet.
+  double _fieldWidth(BuildContext context) =>
+      140 * math.max(1, MediaQuery.textScalerOf(context).scale(14) / 14);
 
   Widget _field(String key, String label, String unit) {
     return SizedBox(
-      width: 140,
+      key: _places[key],
+      width: _fieldWidth(context),
       child: TextField(
         controller: _fields[key],
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -159,6 +192,8 @@ class _SettingsFormState extends State<_SettingsForm> {
           labelText: label,
           suffixText: unit,
           isDense: true,
+          errorText: _errors[key],
+          errorMaxLines: 3,
         ),
       ),
     );
@@ -181,101 +216,113 @@ class _SettingsFormState extends State<_SettingsForm> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final typing = _typing(context);
     return Column(
       children: [
         Expanded(
-          child: ListView(
+          // Builds every field: any of them may have an error to show.
+          child: SingleChildScrollView(
             controller: widget.scrollController,
             padding: const EdgeInsets.all(20),
-            children: [
-              Text(
-                l10n.analysisSettingsTooltip,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 12),
-              // Praat-convention voice presets: pitch range + formant
-              // ceiling. They only prefill the fields; Apply commits.
-              Wrap(
-                spacing: 8,
-                children: [
-                  ActionChip(
-                    label: Text(l10n.presetAdultMale),
-                    onPressed: () => _applyVoicePreset(75, 300, 5000),
-                  ),
-                  ActionChip(
-                    label: Text(l10n.presetAdultFemale),
-                    onPressed: () => _applyVoicePreset(100, 500, 5500),
-                  ),
-                  ActionChip(
-                    label: Text(l10n.presetChild),
-                    onPressed: () => _applyVoicePreset(150, 800, 8000),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              _section(l10n.sheetSpectrogram, [
-                _field('window', l10n.windowLength, 'ms'),
-                _field('maxFreq', l10n.maxFrequency, 'Hz'),
-                _field('dynRange', l10n.dynamicRange, 'dB'),
-                _field('preEmph', l10n.preEmphasisFrom, 'Hz'),
-                _field('minStep', l10n.minTimeStep, 'ms'),
-              ]),
-              _section(l10n.sheetPitch, [
-                _field('pitchFloor', l10n.floor, 'Hz'),
-                _field('pitchCeil', l10n.ceiling, 'Hz'),
-              ]),
-              _section(l10n.sheetFormants, [
-                SizedBox(
-                  width: 140,
-                  child: DropdownButtonFormField<int>(
-                    initialValue: _maxFormants,
-                    decoration: InputDecoration(
-                      labelText: l10n.count,
-                      isDense: true,
-                    ),
-                    items: [
-                      for (var n = 3; n <= 6; n++)
-                        DropdownMenuItem(value: n, child: Text('$n')),
-                    ],
-                    onChanged: (v) =>
-                        setState(() => _maxFormants = v ?? _maxFormants),
-                  ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  l10n.analysisSettingsTooltip,
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
-                _field('formantCeil', l10n.ceiling, 'Hz'),
-              ]),
-              _section(l10n.sheetIntensity, [
-                _field('intMinPitch', l10n.minimumPitch, 'Hz'),
-              ]),
-              _section(l10n.sheetTracks, [
-                _field('trackStep', l10n.trackTimeStep, 'ms'),
-              ]),
-            ],
+                const SizedBox(height: 12),
+                // Pitch range and formant ceiling.
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    ActionChip(
+                      label: Text(l10n.presetAdultMale),
+                      onPressed: () => _applyVoicePreset(75, 300, 5000),
+                    ),
+                    ActionChip(
+                      label: Text(l10n.presetAdultFemale),
+                      onPressed: () => _applyVoicePreset(100, 500, 5500),
+                    ),
+                    ActionChip(
+                      label: Text(l10n.presetChild),
+                      onPressed: () => _applyVoicePreset(150, 800, 5500),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                _section(l10n.sheetSpectrogram, [
+                  _field('window', l10n.windowLength, 'ms'),
+                  _field('maxFreq', l10n.maxFrequency, 'Hz'),
+                  _field('dynRange', l10n.dynamicRange, 'dB'),
+                  _field('preEmph', l10n.preEmphasisFrom, 'Hz'),
+                  _field('minStep', l10n.minTimeStep, 'ms'),
+                ]),
+                _section(l10n.sheetPitch, [
+                  _field('pitchFloor', l10n.floor, 'Hz'),
+                  _field('pitchCeil', l10n.ceiling, 'Hz'),
+                ]),
+                _section(l10n.sheetFormants, [
+                  SizedBox(
+                    width: _fieldWidth(context),
+                    child: DropdownButtonFormField<int>(
+                      key: ValueKey(_maxFormants),
+                      initialValue: _maxFormants,
+                      decoration: InputDecoration(
+                        labelText: l10n.count,
+                        isDense: true,
+                      ),
+                      items: [
+                        for (var n = 3; n <= 6; n++)
+                          DropdownMenuItem(value: n, child: Text('$n')),
+                      ],
+                      onChanged: (v) =>
+                          setState(() => _maxFormants = v ?? _maxFormants),
+                    ),
+                  ),
+                  _field('formantCeil', l10n.formantCeiling, 'Hz'),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      l10n.formantBandwidthFilter(
+                        '${kFormantFilterBandwidthHz.round()}',
+                      ),
+                    ),
+                    subtitle: Text(l10n.formantBandwidthFilterHint),
+                    value: _bandwidthFilter,
+                    onChanged: (v) => setState(() => _bandwidthFilter = v),
+                  ),
+                ]),
+                _section(l10n.sheetIntensity, [
+                  _field('intMinPitch', l10n.minimumPitch, 'Hz'),
+                ]),
+                _section(l10n.sheetTracks, [
+                  _field('trackStep', l10n.trackTimeStep, 'ms'),
+                ]),
+              ],
+            ),
           ),
         ),
         const Divider(height: 1),
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Text(
-              _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ),
         Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
+          padding: EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: typing ? 2 : 12,
+          ),
+          child: OverflowBar(
+            alignment: MainAxisAlignment.end,
+            overflowAlignment: OverflowBarAlignment.end,
+            spacing: 8,
             children: [
-              TextButton(
-                onPressed: () =>
-                    Navigator.pop(context, const AnalysisSettings()),
-                child: Text(l10n.resetToDefaults),
-              ),
-              const Spacer(),
+              if (!typing)
+                TextButton(
+                  onPressed: () => _fill(const AnalysisSettings()),
+                  child: Text(l10n.resetToDefaults),
+                ),
               TextButton(
                 onPressed: () => Navigator.pop(context),
                 child: Text(l10n.cancel),
               ),
-              const SizedBox(width: 8),
               FilledButton(onPressed: _apply, child: Text(l10n.apply)),
             ],
           ),

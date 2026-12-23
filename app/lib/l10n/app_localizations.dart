@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/intl.dart' as intl;
 
 import 'app_localizations_en.dart';
+import 'app_localizations_es.dart';
 
 // ignore_for_file: type=lint
 
@@ -92,7 +93,10 @@ abstract class AppLocalizations {
       ];
 
   /// A list of this localizations delegate's supported locales.
-  static const List<Locale> supportedLocales = <Locale>[Locale('en')];
+  static const List<Locale> supportedLocales = <Locale>[
+    Locale('en'),
+    Locale('es'),
+  ];
 
   /// No description provided for @appTitle.
   ///
@@ -121,14 +125,8 @@ abstract class AppLocalizations {
   /// Recording was paused by a native audio interruption; Stop saves the captured portion.
   ///
   /// In en, this message translates to:
-  /// **'Paused · Stop'**
+  /// **'Paused, stop'**
   String get recordingPaused;
-
-  /// No description provided for @clippingWarning.
-  ///
-  /// In en, this message translates to:
-  /// **'{elapsed} · clipping!'**
-  String clippingWarning(String elapsed);
 
   /// No description provided for @stop.
   ///
@@ -160,6 +158,12 @@ abstract class AppLocalizations {
   /// **'Microphone permission denied'**
   String get microphonePermissionDenied;
 
+  /// No description provided for @openSystemSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'System settings'**
+  String get openSystemSettings;
+
   /// No description provided for @noRecordingsYet.
   ///
   /// In en, this message translates to:
@@ -184,17 +188,215 @@ abstract class AppLocalizations {
   /// **'core {version}'**
   String coreVersion(String version);
 
-  /// No description provided for @rescanTooltip.
+  /// No description provided for @recordingNotification.
   ///
   /// In en, this message translates to:
-  /// **'Rescan recordings folder'**
-  String get rescanTooltip;
+  /// **'Recording'**
+  String get recordingNotification;
 
-  /// No description provided for @rescanResult.
+  /// No description provided for @recordingPausedNotification.
   ///
   /// In en, this message translates to:
-  /// **'Rescan: {count} file(s) added'**
-  String rescanResult(int count);
+  /// **'Recording paused'**
+  String get recordingPausedNotification;
+
+  /// No description provided for @recordingInterrupted.
+  ///
+  /// In en, this message translates to:
+  /// **'A call or another app has interrupted the recording. What was recorded until then is kept.'**
+  String get recordingInterrupted;
+
+  /// No description provided for @recordingInProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'A recording is running. Stop it before leaving.'**
+  String get recordingInProgress;
+
+  /// No description provided for @recordingStoppedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'The recording has stopped'**
+  String get recordingStoppedTitle;
+
+  /// No description provided for @recordingStoppedSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'The recorder failed. What was recorded until then is in the library.\n\n{error}'**
+  String recordingStoppedSaved(String error);
+
+  /// No description provided for @recordingStoppedKept.
+  ///
+  /// In en, this message translates to:
+  /// **'The recorder failed. What was recorded until then is on this device, but it could not be added to the library. It will be added the next time openphon is opened.\n\n{error}'**
+  String recordingStoppedKept(String error);
+
+  /// No description provided for @recordingStoppedLost.
+  ///
+  /// In en, this message translates to:
+  /// **'The recorder failed before any audio was stored.\n\n{error}'**
+  String recordingStoppedLost(String error);
+
+  /// No description provided for @recordingTooLong.
+  ///
+  /// In en, this message translates to:
+  /// **'openphon can only analyze recordings of up to {minutes} min. This one is still being saved and can be exported.'**
+  String recordingTooLong(int minutes);
+
+  /// No description provided for @recoveredTakes.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{1 recording that had not been stored in the library has been recovered.} other{{count} recordings that had not been stored in the library have been recovered.}}'**
+  String recoveredTakes(int count);
+
+  /// No description provided for @recoveredTakeName.
+  ///
+  /// In en, this message translates to:
+  /// **'Recovered recording {stamp}'**
+  String recoveredTakeName(String stamp);
+
+  /// No description provided for @libraryUnreadable.
+  ///
+  /// In en, this message translates to:
+  /// **'The library could not be read. The recordings are still on this device.\n\n{error}'**
+  String libraryUnreadable(String error);
+
+  /// No description provided for @backupIncompleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Some recordings are not in the backup'**
+  String get backupIncompleteTitle;
+
+  /// No description provided for @backupIncompleteBody.
+  ///
+  /// In en, this message translates to:
+  /// **'These could not be read:\n\n{names}'**
+  String backupIncompleteBody(String names);
+
+  /// No description provided for @backupUnsavedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsaved changes are not in the backup'**
+  String get backupUnsavedTitle;
+
+  /// No description provided for @backupUnsavedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The unsaved annotation changes of these recordings are not in the backup. To recover them, open each recording:\n\n{names}'**
+  String backupUnsavedBody(String names);
+
+  /// No description provided for @backupAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'audio'**
+  String get backupAudio;
+
+  /// No description provided for @backupPitchEdits.
+  ///
+  /// In en, this message translates to:
+  /// **'F0 corrections'**
+  String get backupPitchEdits;
+
+  /// No description provided for @backupSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'analysis settings'**
+  String get backupSettings;
+
+  /// No description provided for @backupNothingReadable.
+  ///
+  /// In en, this message translates to:
+  /// **'None of the recordings could be read.'**
+  String get backupNothingReadable;
+
+  /// No description provided for @backupFileType.
+  ///
+  /// In en, this message translates to:
+  /// **'openphon backup'**
+  String get backupFileType;
+
+  /// No description provided for @continueAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get continueAction;
+
+  /// No description provided for @inputClipping.
+  ///
+  /// In en, this message translates to:
+  /// **'Clipping'**
+  String get inputClipping;
+
+  /// No description provided for @withUnsavedChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}, unsaved changes'**
+  String withUnsavedChanges(String name);
+
+  /// No description provided for @inputLevel.
+  ///
+  /// In en, this message translates to:
+  /// **'Input level'**
+  String get inputLevel;
+
+  /// No description provided for @inputLevelValue.
+  ///
+  /// In en, this message translates to:
+  /// **'{db} dBFS'**
+  String inputLevelValue(String db);
+
+  /// No description provided for @searchRecordings.
+  ///
+  /// In en, this message translates to:
+  /// **'Search recordings'**
+  String get searchRecordings;
+
+  /// No description provided for @clearSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear search'**
+  String get clearSearch;
+
+  /// No description provided for @noSearchResults.
+  ///
+  /// In en, this message translates to:
+  /// **'No recording name contains “{query}”'**
+  String noSearchResults(String query);
+
+  /// No description provided for @channelsMono.
+  ///
+  /// In en, this message translates to:
+  /// **'mono'**
+  String get channelsMono;
+
+  /// No description provided for @channelsStereo.
+  ///
+  /// In en, this message translates to:
+  /// **'stereo'**
+  String get channelsStereo;
+
+  /// No description provided for @channelsMany.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} channels'**
+  String channelsMany(int count);
+
+  /// No description provided for @qualityClipped.
+  ///
+  /// In en, this message translates to:
+  /// **'{percent}% clipped'**
+  String qualityClipped(String percent);
+
+  /// No description provided for @qualitySilent.
+  ///
+  /// In en, this message translates to:
+  /// **'almost silent'**
+  String get qualitySilent;
+
+  /// No description provided for @qualitySnr.
+  ///
+  /// In en, this message translates to:
+  /// **'SNR ~{db} dB'**
+  String qualitySnr(int db);
 
   /// No description provided for @importAudioTooltip.
   ///
@@ -211,14 +413,50 @@ abstract class AppLocalizations {
   /// No description provided for @importResultOk.
   ///
   /// In en, this message translates to:
-  /// **'Imported {count} file(s)'**
+  /// **'{count, plural, one{Imported 1 file} other{Imported {count} files}}'**
   String importResultOk(int count);
 
-  /// No description provided for @importResultSkipped.
+  /// No description provided for @importReportTitle.
   ///
   /// In en, this message translates to:
-  /// **'Imported {count}, skipped {skipped}. Supported formats: 16-, 24- or 32-bit PCM WAV and 32-bit float WAV.'**
-  String importResultSkipped(int count, int skipped);
+  /// **'Import report'**
+  String get importReportTitle;
+
+  /// No description provided for @notImported.
+  ///
+  /// In en, this message translates to:
+  /// **'Not imported:'**
+  String get notImported;
+
+  /// No description provided for @wavCutShort.
+  ///
+  /// In en, this message translates to:
+  /// **'The file is incomplete: it holds {actual} s of the {declared} s in its header.'**
+  String wavCutShort(String actual, String declared);
+
+  /// No description provided for @errorWav.
+  ///
+  /// In en, this message translates to:
+  /// **'The file is not a valid WAV.'**
+  String get errorWav;
+
+  /// No description provided for @errorWavFormat.
+  ///
+  /// In en, this message translates to:
+  /// **'Supported formats: 16-, 24- or 32-bit PCM WAV and 32-bit float WAV.'**
+  String get errorWavFormat;
+
+  /// No description provided for @errorTooLong.
+  ///
+  /// In en, this message translates to:
+  /// **'It lasts {minutes} min. openphon can open up to {limit} min at this sample rate.'**
+  String errorTooLong(String minutes, String limit);
+
+  /// No description provided for @errorTextGrid.
+  ///
+  /// In en, this message translates to:
+  /// **'The file is not a valid TextGrid.'**
+  String get errorTextGrid;
 
   /// No description provided for @recordingActions.
   ///
@@ -259,7 +497,7 @@ abstract class AppLocalizations {
   /// No description provided for @deleteRecordingBody.
   ///
   /// In en, this message translates to:
-  /// **'The audio file and its TextGrid annotations are removed permanently.'**
+  /// **'The audio file, its TextGrid annotations and its F0 corrections are removed permanently.'**
   String get deleteRecordingBody;
 
   /// No description provided for @cancel.
@@ -328,6 +566,24 @@ abstract class AppLocalizations {
   /// **'Export failed: {error}'**
   String exportFailed(String error);
 
+  /// No description provided for @exportSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save to this device…'**
+  String get exportSave;
+
+  /// No description provided for @exportShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share…'**
+  String get exportShare;
+
+  /// No description provided for @filesSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{File saved: {names}} other{Files saved: {names}}}'**
+  String filesSaved(int count, String names);
+
   /// No description provided for @couldNotOpenRecording.
   ///
   /// In en, this message translates to:
@@ -355,7 +611,7 @@ abstract class AppLocalizations {
   /// No description provided for @selectionSpan.
   ///
   /// In en, this message translates to:
-  /// **'sel {span} s'**
+  /// **'Selection {span} s'**
   String selectionSpan(String span);
 
   /// No description provided for @zoomToSelection.
@@ -367,7 +623,7 @@ abstract class AppLocalizations {
   /// No description provided for @zoomToFit.
   ///
   /// In en, this message translates to:
-  /// **'Zoom to fit'**
+  /// **'Show the whole recording'**
   String get zoomToFit;
 
   /// No description provided for @analysisSettingsTooltip.
@@ -385,26 +641,38 @@ abstract class AppLocalizations {
   /// No description provided for @undoTooltip.
   ///
   /// In en, this message translates to:
-  /// **'Undo (Ctrl+Z)'**
+  /// **'Undo'**
   String get undoTooltip;
 
   /// No description provided for @redoTooltip.
   ///
   /// In en, this message translates to:
-  /// **'Redo (Ctrl+Y)'**
+  /// **'Redo'**
   String get redoTooltip;
 
   /// No description provided for @insertBoundaryTooltip.
   ///
   /// In en, this message translates to:
-  /// **'Insert boundary at cursor (Enter)'**
+  /// **'Insert boundary at cursor'**
   String get insertBoundaryTooltip;
 
   /// No description provided for @deleteBoundaryTooltip.
   ///
   /// In en, this message translates to:
-  /// **'Delete selected boundary (Del)'**
+  /// **'Delete selected boundary'**
   String get deleteBoundaryTooltip;
+
+  /// No description provided for @keyEnter.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter'**
+  String get keyEnter;
+
+  /// No description provided for @keyDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Del'**
+  String get keyDelete;
 
   /// No description provided for @textGridMenu.
   ///
@@ -415,7 +683,7 @@ abstract class AppLocalizations {
   /// No description provided for @saveTextGridMenu.
   ///
   /// In en, this message translates to:
-  /// **'Save TextGrid (Ctrl+S)'**
+  /// **'Save TextGrid'**
   String get saveTextGridMenu;
 
   /// No description provided for @exportTextGridMenu.
@@ -448,10 +716,16 @@ abstract class AppLocalizations {
   /// **'No labelled intervals on the tier'**
   String get noLabelledIntervals;
 
+  /// No description provided for @intervalsPastEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{1 interval that goes past the end of the recording was not measured.} other{{count} intervals that go past the end of the recording were not measured.}}'**
+  String intervalsPastEnd(int count);
+
   /// No description provided for @measurementsExported.
   ///
   /// In en, this message translates to:
-  /// **'Exported measurements for {count} interval(s)'**
+  /// **'{count, plural, one{Exported measurements for 1 interval} other{Exported measurements for {count} intervals}}'**
   String measurementsExported(int count);
 
   /// No description provided for @exportLibraryMeasurements.
@@ -466,16 +740,10 @@ abstract class AppLocalizations {
   /// **'Measuring {done}/{total}…'**
   String measuringProgress(int done, int total);
 
-  /// No description provided for @noAnnotatedRecordings.
-  ///
-  /// In en, this message translates to:
-  /// **'No recordings with labelled interval tiers in the library'**
-  String get noAnnotatedRecordings;
-
   /// No description provided for @libraryMeasurementsExported.
   ///
   /// In en, this message translates to:
-  /// **'Exported {count} row(s) from {files} recording(s)'**
+  /// **'Exported {count, plural, one{1 row} other{{count} rows}} from {files, plural, one{1 recording} other{{files} recordings}}'**
   String libraryMeasurementsExported(int count, int files);
 
   /// No description provided for @importTextGridMenu.
@@ -514,6 +782,54 @@ abstract class AppLocalizations {
   /// **'Import failed: {error}'**
   String importFailed(String error);
 
+  /// No description provided for @noTextGridOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'there is no TextGrid'**
+  String get noTextGridOpen;
+
+  /// No description provided for @recordingNotOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'the recording is not open'**
+  String get recordingNotOpen;
+
+  /// No description provided for @recordingFileMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'the audio file of this recording cannot be found'**
+  String get recordingFileMissing;
+
+  /// No description provided for @draftFoundTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Recover unsaved changes?'**
+  String get draftFoundTitle;
+
+  /// No description provided for @draftFoundBody.
+  ///
+  /// In en, this message translates to:
+  /// **'openphon was closed before the annotation of this recording was saved.'**
+  String get draftFoundBody;
+
+  /// No description provided for @recover.
+  ///
+  /// In en, this message translates to:
+  /// **'Recover'**
+  String get recover;
+
+  /// No description provided for @textGridUnreadable.
+  ///
+  /// In en, this message translates to:
+  /// **'The TextGrid of this recording could not be read: {error}'**
+  String textGridUnreadable(String error);
+
+  /// No description provided for @replaceUnreadableBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This recording has a TextGrid that openphon could not read. Saving another one overwrites it.'**
+  String get replaceUnreadableBody;
+
   /// No description provided for @replaceTextGridTitle.
   ///
   /// In en, this message translates to:
@@ -532,6 +848,24 @@ abstract class AppLocalizations {
   /// **'This discards the current annotations (the file on disk is only overwritten when you save).'**
   String get replaceOnNewBody;
 
+  /// No description provided for @longerTextGridTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'TextGrid longer than the recording'**
+  String get longerTextGridTitle;
+
+  /// No description provided for @longerTextGridBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The TextGrid ends at {grid} s and the recording at {recording} s. It may belong to another recording. Intervals that go past the end of the recording will not be measured.'**
+  String longerTextGridBody(String grid, String recording);
+
+  /// No description provided for @importAnyway.
+  ///
+  /// In en, this message translates to:
+  /// **'Import'**
+  String get importAnyway;
+
   /// No description provided for @replace.
   ///
   /// In en, this message translates to:
@@ -549,6 +883,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'unvoiced'**
   String get unvoiced;
+
+  /// No description provided for @readoutTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Cursor {time} s'**
+  String readoutTime(String time);
+
+  /// No description provided for @readoutCursor.
+  ///
+  /// In en, this message translates to:
+  /// **'Cursor {time} s, {hz} Hz'**
+  String readoutCursor(String time, String hz);
+
+  /// No description provided for @readoutIntensity.
+  ///
+  /// In en, this message translates to:
+  /// **'Intensity {value}'**
+  String readoutIntensity(String value);
 
   /// No description provided for @waveformSemantics.
   ///
@@ -573,6 +925,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Settings'**
   String get settings;
+
+  /// No description provided for @language.
+  ///
+  /// In en, this message translates to:
+  /// **'Language'**
+  String get language;
 
   /// No description provided for @appearance.
   ///
@@ -637,13 +995,13 @@ abstract class AppLocalizations {
   /// No description provided for @aboutVersion.
   ///
   /// In en, this message translates to:
-  /// **'0.1.0 (pre-release)'**
-  String get aboutVersion;
+  /// **'{version} (pre-release)'**
+  String aboutVersion(String version);
 
   /// No description provided for @aboutLegalese.
   ///
   /// In en, this message translates to:
-  /// **'Apache-2.0. Analysis runs on this device. Recordings are shared only when you export them.\n\nIf you use openphon in research, please cite: Machado de Souza, E. openphon [Computer software]. University of Salamanca. https://github.com/emmachados/openphon'**
+  /// **'Apache-2.0. Analysis runs on this device. Recordings are shared only when you export them.\n\nIf you use openphon in research, please cite: Machado de Souza, E. openphon [Computer software]. University of Salamanca. https://doi.org/10.5281/zenodo.23100641'**
   String get aboutLegalese;
 
   /// No description provided for @sheetSpectrogram.
@@ -754,6 +1112,12 @@ abstract class AppLocalizations {
   /// **'High visibility'**
   String get presetHighVisibility;
 
+  /// No description provided for @oneColorPerFormant.
+  ///
+  /// In en, this message translates to:
+  /// **'One color per formant'**
+  String get oneColorPerFormant;
+
   /// No description provided for @markSize.
   ///
   /// In en, this message translates to:
@@ -763,8 +1127,56 @@ abstract class AppLocalizations {
   /// No description provided for @colorOptionSemantics.
   ///
   /// In en, this message translates to:
-  /// **'Color option for {track}'**
-  String colorOptionSemantics(String track);
+  /// **'Color option for {track}: {color}'**
+  String colorOptionSemantics(String track, String color);
+
+  /// No description provided for @colorDarkBlue.
+  ///
+  /// In en, this message translates to:
+  /// **'dark blue'**
+  String get colorDarkBlue;
+
+  /// No description provided for @colorRed.
+  ///
+  /// In en, this message translates to:
+  /// **'red'**
+  String get colorRed;
+
+  /// No description provided for @colorOlive.
+  ///
+  /// In en, this message translates to:
+  /// **'olive green'**
+  String get colorOlive;
+
+  /// No description provided for @colorBlue.
+  ///
+  /// In en, this message translates to:
+  /// **'blue'**
+  String get colorBlue;
+
+  /// No description provided for @colorVermillion.
+  ///
+  /// In en, this message translates to:
+  /// **'vermilion'**
+  String get colorVermillion;
+
+  /// No description provided for @colorOrange.
+  ///
+  /// In en, this message translates to:
+  /// **'orange'**
+  String get colorOrange;
+
+  /// No description provided for @colorGreen.
+  ///
+  /// In en, this message translates to:
+  /// **'green'**
+  String get colorGreen;
+
+  /// No description provided for @colorPink.
+  ///
+  /// In en, this message translates to:
+  /// **'pink'**
+  String get colorPink;
 
   /// No description provided for @minTimeStep.
   ///
@@ -814,11 +1226,29 @@ abstract class AppLocalizations {
   /// **'Ceiling'**
   String get ceiling;
 
+  /// No description provided for @formantCeiling.
+  ///
+  /// In en, this message translates to:
+  /// **'Ceiling'**
+  String get formantCeiling;
+
   /// No description provided for @count.
   ///
   /// In en, this message translates to:
   /// **'Count'**
   String get count;
+
+  /// No description provided for @formantBandwidthFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard formants with a bandwidth over {limit} Hz'**
+  String formantBandwidthFilter(String limit);
+
+  /// No description provided for @formantBandwidthFilterHint.
+  ///
+  /// In en, this message translates to:
+  /// **'If F2 is discarded, F3 becomes F2. Praat keeps both.'**
+  String get formantBandwidthFilterHint;
 
   /// No description provided for @minimumPitch.
   ///
@@ -949,7 +1379,7 @@ abstract class AppLocalizations {
   /// No description provided for @backupDone.
   ///
   /// In en, this message translates to:
-  /// **'Backed up {count} recording(s) in a restorable ZIP archive'**
+  /// **'{count, plural, one{Backed up 1 recording} other{Backed up {count} recordings}} in a restorable ZIP archive'**
   String backupDone(int count);
 
   /// No description provided for @libraryEmpty.
@@ -976,10 +1406,124 @@ abstract class AppLocalizations {
   /// **'Close'**
   String get close;
 
+  /// No description provided for @tabView.
+  ///
+  /// In en, this message translates to:
+  /// **'View'**
+  String get tabView;
+
+  /// No description provided for @tabAnnotate.
+  ///
+  /// In en, this message translates to:
+  /// **'Annotate'**
+  String get tabAnnotate;
+
+  /// No description provided for @tabF0.
+  ///
+  /// In en, this message translates to:
+  /// **'F0'**
+  String get tabF0;
+
+  /// No description provided for @tabMeasure.
+  ///
+  /// In en, this message translates to:
+  /// **'Measure'**
+  String get tabMeasure;
+
+  /// No description provided for @toolZoomIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Zoom in'**
+  String get toolZoomIn;
+
+  /// No description provided for @toolShowAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all'**
+  String get toolShowAll;
+
+  /// No description provided for @toolBoundary.
+  ///
+  /// In en, this message translates to:
+  /// **'Boundary'**
+  String get toolBoundary;
+
+  /// No description provided for @annotateHint.
+  ///
+  /// In en, this message translates to:
+  /// **'To annotate, create or import a TextGrid.'**
+  String get annotateHint;
+
+  /// No description provided for @toolOctaveDown.
+  ///
+  /// In en, this message translates to:
+  /// **'−1 octave'**
+  String get toolOctaveDown;
+
+  /// No description provided for @toolOctaveUp.
+  ///
+  /// In en, this message translates to:
+  /// **'+1 octave'**
+  String get toolOctaveUp;
+
+  /// No description provided for @toolUnvoiced.
+  ///
+  /// In en, this message translates to:
+  /// **'Unvoiced'**
+  String get toolUnvoiced;
+
+  /// No description provided for @toolVoiced.
+  ///
+  /// In en, this message translates to:
+  /// **'Voiced'**
+  String get toolVoiced;
+
+  /// No description provided for @toolRevert.
+  ///
+  /// In en, this message translates to:
+  /// **'Revert'**
+  String get toolRevert;
+
+  /// No description provided for @toolReport.
+  ///
+  /// In en, this message translates to:
+  /// **'Report'**
+  String get toolReport;
+
+  /// No description provided for @toolExport.
+  ///
+  /// In en, this message translates to:
+  /// **'Export'**
+  String get toolExport;
+
+  /// No description provided for @saveWavNeedsSelection.
+  ///
+  /// In en, this message translates to:
+  /// **'To save a WAV, select a stretch.'**
+  String get saveWavNeedsSelection;
+
+  /// No description provided for @exportAndSaveWavNeeds.
+  ///
+  /// In en, this message translates to:
+  /// **'Export needs a TextGrid; Save WAV, a selected stretch.'**
+  String get exportAndSaveWavNeeds;
+
+  /// No description provided for @exportNeedsTextGrid.
+  ///
+  /// In en, this message translates to:
+  /// **'To export, create or import a TextGrid in Annotate.'**
+  String get exportNeedsTextGrid;
+
+  /// No description provided for @toolSaveWav.
+  ///
+  /// In en, this message translates to:
+  /// **'Save WAV'**
+  String get toolSaveWav;
+
   /// No description provided for @editPitchTooltip.
   ///
   /// In en, this message translates to:
-  /// **'Edit pitch'**
+  /// **'Edit F0'**
   String get editPitchTooltip;
 
   /// No description provided for @pitchEditHint.
@@ -988,10 +1532,16 @@ abstract class AppLocalizations {
   /// **'Tap a candidate to choose it, or select a stretch.'**
   String get pitchEditHint;
 
+  /// No description provided for @pitchEditHintZoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Spread two fingers to see candidates, or select a stretch.'**
+  String get pitchEditHintZoom;
+
   /// No description provided for @pitchEditedFrames.
   ///
   /// In en, this message translates to:
-  /// **'{count} edited frame(s)'**
+  /// **'{count, plural, one{1 edited frame} other{{count} edited frames}}'**
   String pitchEditedFrames(int count);
 
   /// No description provided for @octaveDownTooltip.
@@ -1023,12 +1573,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Revert to automatic (selection)'**
   String get revertPitchTooltip;
-
-  /// No description provided for @exitPitchEditTooltip.
-  ///
-  /// In en, this message translates to:
-  /// **'Stop editing pitch'**
-  String get exitPitchEditTooltip;
 
   /// No description provided for @pitchEditsOtherSettings.
   ///
@@ -1066,12 +1610,6 @@ abstract class AppLocalizations {
   /// **'The stored corrections for this recording will be deleted.'**
   String get discardPitchEditsBody;
 
-  /// No description provided for @skippedPitchEditMismatch.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} recording(s) skipped: their pitch edits were made at non-default pitch settings'**
-  String skippedPitchEditMismatch(int count);
-
   /// No description provided for @analysisIncomplete.
   ///
   /// In en, this message translates to:
@@ -1096,11 +1634,35 @@ abstract class AppLocalizations {
   /// **'Saved analysis settings could not be read: {error}'**
   String analysisSettingsReadFailed(String error);
 
+  /// No description provided for @almostSilentNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Almost silent recording: the spectrogram exaggerates the noise and formants are not shown.'**
+  String get almostSilentNotice;
+
   /// No description provided for @analysisPitchBlocked.
   ///
   /// In en, this message translates to:
   /// **'Resolve the saved pitch corrections before exporting measurements.'**
   String get analysisPitchBlocked;
+
+  /// No description provided for @enterNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a number'**
+  String get enterNumber;
+
+  /// No description provided for @valueRange.
+  ///
+  /// In en, this message translates to:
+  /// **'{low} to {high}'**
+  String valueRange(String low, String high);
+
+  /// No description provided for @annotationsChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The annotation changed while it was being saved.'**
+  String get annotationsChanged;
 
   /// No description provided for @invalidPitchRange.
   ///
@@ -1150,6 +1712,12 @@ abstract class AppLocalizations {
   /// **'More than one interval tier named “{tier}”'**
   String batchAmbiguousTier(String tier);
 
+  /// No description provided for @batchFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not be measured: {error}'**
+  String batchFailed(String error);
+
   /// No description provided for @batchExportReportTitle.
   ///
   /// In en, this message translates to:
@@ -1159,7 +1727,7 @@ abstract class AppLocalizations {
   /// No description provided for @batchExportReportBody.
   ///
   /// In en, this message translates to:
-  /// **'{rows} rows from {files} recordings; {excluded} recordings excluded. Export includes a JSON record of the settings, source checksums and every exclusion.'**
+  /// **'{rows, plural, one{1 row} other{{rows} rows}} from {files, plural, one{1 recording} other{{files} recordings}}; {excluded, plural, one{1 recording} other{{excluded} recordings}} excluded. Export includes a JSON record of the settings, source checksums and every exclusion.'**
   String batchExportReportBody(int rows, int files, int excluded);
 
   /// No description provided for @exportResults.
@@ -1180,6 +1748,12 @@ abstract class AppLocalizations {
   /// **'Preparing library backup…'**
   String get preparingLibraryBackup;
 
+  /// No description provided for @preparingLibraryMeasurements.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing library measurements…'**
+  String get preparingLibraryMeasurements;
+
   /// No description provided for @validatingLibraryBackup.
   ///
   /// In en, this message translates to:
@@ -1198,10 +1772,58 @@ abstract class AppLocalizations {
   /// **'Select one openphon ZIP backup at a time.'**
   String get selectOneBackup;
 
+  /// No description provided for @errorNoSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'There is not enough free space.'**
+  String get errorNoSpace;
+
+  /// No description provided for @errorNotBackup.
+  ///
+  /// In en, this message translates to:
+  /// **'The file is not an openphon backup, or it is incomplete.'**
+  String get errorNotBackup;
+
+  /// No description provided for @errorNewerBackup.
+  ///
+  /// In en, this message translates to:
+  /// **'The backup was made with a later version of openphon.'**
+  String get errorNewerBackup;
+
+  /// No description provided for @errorDamagedBackup.
+  ///
+  /// In en, this message translates to:
+  /// **'The backup is damaged. Nothing has been restored.'**
+  String get errorDamagedBackup;
+
+  /// No description provided for @restoreRepeatedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Some recordings are already in the library'**
+  String get restoreRepeatedTitle;
+
+  /// No description provided for @restoreRepeatedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Recordings in the backup: {total}. Already in the library, with the same audio: {repeated}. If you restore all of them, these will appear twice.'**
+  String restoreRepeatedBody(int total, int repeated);
+
+  /// No description provided for @restoreMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the missing ones'**
+  String get restoreMissing;
+
+  /// No description provided for @restoreAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore all'**
+  String get restoreAll;
+
   /// No description provided for @restoreDone.
   ///
   /// In en, this message translates to:
-  /// **'Restored {count} recording(s). Existing recordings were retained.'**
+  /// **'{count, plural, one{Restored 1 recording.} other{Restored {count} recordings.}} Existing recordings were retained.'**
   String restoreDone(int count);
 
   /// No description provided for @restoreFailed.
@@ -1222,7 +1844,7 @@ class _AppLocalizationsDelegate
 
   @override
   bool isSupported(Locale locale) =>
-      <String>['en'].contains(locale.languageCode);
+      <String>['en', 'es'].contains(locale.languageCode);
 
   @override
   bool shouldReload(_AppLocalizationsDelegate old) => false;
@@ -1233,6 +1855,8 @@ AppLocalizations lookupAppLocalizations(Locale locale) {
   switch (locale.languageCode) {
     case 'en':
       return AppLocalizationsEn();
+    case 'es':
+      return AppLocalizationsEs();
   }
 
   throw FlutterError(

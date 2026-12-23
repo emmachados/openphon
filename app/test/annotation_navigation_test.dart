@@ -33,7 +33,6 @@ class _Analysis extends AnalysisController {
     durationS = 1;
     annotationPath = 'test.TextGrid';
     newAnnotation();
-    // Navigation must protect edits even when an analysis error is displayed.
     error = StateError('analysis unavailable');
   }
   bool disposed = false;

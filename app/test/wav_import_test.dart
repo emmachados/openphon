@@ -103,7 +103,7 @@ void main() {
     );
     expect(outcome.status, WavImportStatus.unsupportedFormat);
     expect(dest.listSync().whereType<File>(), isEmpty);
-    expect(outcome.detail, contains('format tag 85'));
+    expect('${outcome.error}', contains('format tag 85'));
   });
 
   test('importWav substitutes a stem for nameless files', () async {
@@ -117,5 +117,37 @@ void main() {
           const WavProbe(sampleRate: 44100, channels: 1, durationS: 0.1),
     );
     expect(outcome.name, 'imported');
+  });
+
+  test('a picked file that cannot be read leaves nothing behind', () async {
+    final dest = Directory(p.join(tmp.path, 'recordings'));
+    var probed = false;
+    final outcome = await importWav(
+      XFile(p.join(tmp.path, 'vanished.wav')),
+      recordingsDir: dest,
+      sanitizedStem: 'vanished',
+      probe: (_) async {
+        probed = true;
+        return const WavProbe(sampleRate: 44100, channels: 1, durationS: 1);
+      },
+    );
+    expect(outcome.status, WavImportStatus.unreadable);
+    expect(outcome.destPath, isNull);
+    expect(probed, isFalse);
+    expect(dest.listSync(), isEmpty);
+  });
+
+  test('a file the parser does not recognise is unreadable', () async {
+    final src = File(p.join(tmp.path, 'notes.wav'))..writeAsStringSync('text');
+    final dest = Directory(p.join(tmp.path, 'recordings'));
+    final outcome = await importWav(
+      XFile(src.path),
+      recordingsDir: dest,
+      sanitizedStem: 'notes',
+      probe: (_) async => throw const FormatException('not a RIFF file'),
+    );
+    expect(outcome.status, WavImportStatus.unreadable);
+    expect('${outcome.error}', contains('not a RIFF file'));
+    expect(dest.listSync(), isEmpty);
   });
 }

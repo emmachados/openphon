@@ -3,23 +3,20 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 
-/// File playback with a smoothly interpolated position for the cursor.
-///
-/// The position is NOT taken from `onPositionChanged`: on Windows the
-/// plugin delivers those events on a non-platform thread and they can be
-/// dropped entirely. Instead the playhead is a wall-clock interpolation
-/// from the last known position, re-anchored every few hundred ms by an
-/// explicit `getCurrentPosition()` query (an ordinary method-channel
-/// round-trip, which is reliable on every platform).
+/// File playback. The position runs on the wall clock and is corrected with
+/// `getCurrentPosition()`: on Windows the plugin can drop its position events.
 class PlaybackService {
   final AudioPlayer _player = AudioPlayer();
 
-  /// Current playhead, republished at ~60 Hz while playing.
+  /// Updated at about 60 Hz while playing.
   final ValueNotifier<Duration> position = ValueNotifier(Duration.zero);
   final ValueNotifier<bool> playing = ValueNotifier(false);
 
-  /// Playback rate (1.0 = normal); kept for the whole service lifetime.
+  /// Playback rate, 1.0 = normal.
   final ValueNotifier<double> rate = ValueNotifier(1.0);
+
+  /// Called when playback reaches its end; a pause does not count.
+  VoidCallback? onFinished;
 
   final Stopwatch _sinceAnchor = Stopwatch();
   Duration _anchor = Duration.zero;
@@ -30,13 +27,11 @@ class PlaybackService {
   Timer? _syncTimer;
   bool _disposed = false;
 
-  /// [fallbackDuration] covers backends that report no duration for some
-  /// WAVs (seen with Media Foundation on Windows).
+  /// [fallbackDuration] is used when the plugin reports none, as Media
+  /// Foundation does for some WAVs.
   Future<void> load(String absolutePath, {Duration? fallbackDuration}) async {
-    // Do not request Android audio focus: on HyperOS (Xiaomi, Android 16)
-    // the focus-grant callback never completes, so the plugin silently
-    // never calls MediaPlayer.start() and the position pins near zero.
-    // A single-user analysis tool does not need focus arbitration.
+    // No Android audio focus: on HyperOS (Xiaomi, Android 16) its callback
+    // never completes and playback does not start.
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       await _player.setAudioContext(
         AudioContext(
@@ -46,6 +41,8 @@ class PlaybackService {
         ),
       );
     }
+    // In the default mode the player cannot seek or play after the end.
+    await _player.setReleaseMode(ReleaseMode.stop);
     await _player.setSourceDeviceFile(absolutePath);
     if (rate.value != 1.0) {
       await _player.setPlaybackRate(rate.value);
@@ -60,15 +57,11 @@ class PlaybackService {
 
   Duration get duration => _duration;
 
-  /// Media time covered by [elapsed] of wall clock at [rate]; the
-  /// interpolated playhead must advance slower than the wall clock when
-  /// playback is slowed.
+  /// Media time covered by [elapsed] of wall clock at [rate].
   static Duration scaledElapsed(Duration elapsed, double rate) =>
       Duration(microseconds: (elapsed.inMicroseconds * rate).round());
 
-  /// Set the playback rate (0.5–1.0 exposed in the UI). Takes effect
-  /// immediately, also mid-play; the interpolation is re-anchored first
-  /// so the cursor stays continuous.
+  /// Takes effect at once, also while playing.
   Future<void> setRate(double r) async {
     final clamped = r.clamp(0.25, 2.0).toDouble();
     if (playing.value) _setAnchor(position.value);
@@ -76,10 +69,13 @@ class PlaybackService {
     await _player.setPlaybackRate(clamped);
   }
 
-  /// Play from [from] (or the current position) to [until] (or the end).
-  /// With [loop], reaching [until] seeks back to [from] and keeps
-  /// playing until [pause].
-  Future<void> play({Duration? from, Duration? until, bool loop = false}) async {
+  /// Plays from [from] (default: the current position) to [until] (default: the
+  /// end). [loop] repeats a range that has an [until].
+  Future<void> play({
+    Duration? from,
+    Duration? until,
+    bool loop = false,
+  }) async {
     _stopAt = until;
     _loopFrom = loop && until != null ? (from ?? Duration.zero) : null;
     if (from != null) {
@@ -122,7 +118,7 @@ class PlaybackService {
     if (stopAt != null && now >= stopAt) {
       final loopFrom = _loopFrom;
       if (loopFrom != null) {
-        // Fire-and-forget: the 400 ms resync corrects any seek latency.
+        // Not awaited: the next resync corrects the seek latency.
         _player.seek(loopFrom);
         _setAnchor(loopFrom);
         _publish(loopFrom);
@@ -131,12 +127,14 @@ class PlaybackService {
       _player.pause();
       _stopTracking();
       _publish(stopAt);
+      onFinished?.call();
       return;
     }
     if (_duration != Duration.zero && now >= _duration) {
-      // Natural end; the plugin has stopped on its own by now.
+      // Natural end; the plugin has stopped.
       _stopTracking();
       _publish(_duration);
+      onFinished?.call();
       return;
     }
     _publish(now);

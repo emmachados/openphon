@@ -1,8 +1,7 @@
 import '../rust/api/core.dart' as rust;
 import 'analysis_settings.dart';
 
-/// Source of whole-recording tracks. A request receives an immutable settings
-/// snapshot so a subsequent settings change cannot alter an in-flight request.
+/// Source of whole-recording tracks.
 abstract interface class AnalysisTrackLoader {
   Future<rust.F0CandidatesData> pitch(AnalysisSettings settings);
   Future<rust.IntensityTrackData> intensity(AnalysisSettings settings);
@@ -35,5 +34,6 @@ class SoundAnalysisTrackLoader implements AnalysisTrackLoader {
         timeStepS: settings.trackTimeStepS,
         maxFormants: settings.maxFormants,
         ceilingHz: settings.formantCeilingHz,
+        maxBandwidthHz: settings.formantMaxBandwidthHz,
       );
 }

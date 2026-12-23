@@ -115,6 +115,7 @@ abstract class RustLibApi extends BaseApi {
     required double timeStepS,
     required int maxFormants,
     required double ceilingHz,
+    double? maxBandwidthHz,
   });
 
   Future<IntensityTrackData> crateApiCoreSoundIntensity({
@@ -170,6 +171,7 @@ abstract class RustLibApi extends BaseApi {
     required double timeStepS,
     required int maxFormants,
     required double ceilingHz,
+    double? maxBandwidthHz,
   });
 
   String crateApiCoreFormatPitchEdits({required PitchEditsData data});
@@ -442,6 +444,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required double timeStepS,
     required int maxFormants,
     required double ceilingHz,
+    double? maxBandwidthHz,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -454,6 +457,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_f_64(timeStepS, serializer);
           sse_encode_u_32(maxFormants, serializer);
           sse_encode_f_64(ceilingHz, serializer);
+          sse_encode_opt_box_autoadd_f_64(maxBandwidthHz, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -466,7 +470,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiCoreSoundFormantsConstMeta,
-        argValues: [that, timeStepS, maxFormants, ceilingHz],
+        argValues: [that, timeStepS, maxFormants, ceilingHz, maxBandwidthHz],
         apiImpl: this,
       ),
     );
@@ -474,7 +478,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiCoreSoundFormantsConstMeta => const TaskConstMeta(
     debugName: "Sound_formants",
-    argNames: ["that", "timeStepS", "maxFormants", "ceilingHz"],
+    argNames: [
+      "that",
+      "timeStepS",
+      "maxFormants",
+      "ceilingHz",
+      "maxBandwidthHz",
+    ],
   );
 
   @override
@@ -817,6 +827,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required double timeStepS,
     required int maxFormants,
     required double ceilingHz,
+    double? maxBandwidthHz,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -826,6 +837,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_f_64(timeStepS, serializer);
           sse_encode_u_32(maxFormants, serializer);
           sse_encode_f_64(ceilingHz, serializer);
+          sse_encode_opt_box_autoadd_f_64(maxBandwidthHz, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -838,7 +850,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiCoreFormantTrackConstMeta,
-        argValues: [path, timeStepS, maxFormants, ceilingHz],
+        argValues: [path, timeStepS, maxFormants, ceilingHz, maxBandwidthHz],
         apiImpl: this,
       ),
     );
@@ -846,7 +858,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiCoreFormantTrackConstMeta => const TaskConstMeta(
     debugName: "formant_track",
-    argNames: ["path", "timeStepS", "maxFormants", "ceilingHz"],
+    argNames: [
+      "path",
+      "timeStepS",
+      "maxFormants",
+      "ceilingHz",
+      "maxBandwidthHz",
+    ],
   );
 
   @override
@@ -2223,8 +2241,7 @@ class SoundImpl extends RustOpaque implements Sound {
     nBuckets: nBuckets,
   );
 
-  /// Write `[t0_s, t1_s]` (clamped) as a 16-bit mono WAV at `path` —
-  /// Praat's "extract selection", for building stimuli and examples.
+  /// Write `[t0_s, t1_s]` (clamped) as a 16-bit mono WAV at `path`.
   Future<void> exportRangeWav({
     required double t0S,
     required double t1S,
@@ -2258,15 +2275,18 @@ class SoundImpl extends RustOpaque implements Sound {
     f0MaxHz: f0MaxHz,
   );
 
+  /// See `formant_track` for `max_bandwidth_hz`.
   Future<FormantTrackData> formants({
     required double timeStepS,
     required int maxFormants,
     required double ceilingHz,
+    double? maxBandwidthHz,
   }) => RustLib.instance.api.crateApiCoreSoundFormants(
     that: this,
     timeStepS: timeStepS,
     maxFormants: maxFormants,
     ceilingHz: ceilingHz,
+    maxBandwidthHz: maxBandwidthHz,
   );
 
   Future<IntensityTrackData> intensity({
@@ -2298,13 +2318,11 @@ class SoundImpl extends RustOpaque implements Sound {
     preEmphasisHz: preEmphasisHz,
   );
 
-  /// Voice report over `[t0_s, t1_s]` (clamped to the file). An empty or
-  /// inverted range yields an empty report rather than an error, so the
-  /// UI can treat "nothing analyzable" uniformly with "too short".
+  /// Voice report over `[t0_s, t1_s]`, clamped to the file; empty for an
+  /// empty or inverted range.
   ///
-  /// `f0`, when given, is the whole recording's displayed track, manual
-  /// corrections included; its frames inside the range drive the glottal
-  /// pulses and the F0 summary. Without it the range is tracked afresh.
+  /// `f0` is the displayed track of the whole recording, with its manual
+  /// corrections. Without it the range is tracked again.
   Future<VoiceReportData> voiceReport({
     required double t0S,
     required double t1S,

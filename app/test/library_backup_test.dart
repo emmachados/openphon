@@ -55,7 +55,7 @@ void main() {
     expect(lines[1], contains('2026-07-19T12:30:00.000Z'));
     expect(lines[1], endsWith(',"clean, with comma.pitchedits.csv"'));
     expect(lines[2], endsWith('Z,'));
-    // No TextGrid and no duration: empty fields, not crashes.
+    // No TextGrid and no duration.
     expect(lines[2], contains('plain.wav,,16000,1,,99,'));
   });
 }

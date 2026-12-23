@@ -1,9 +1,7 @@
-/// Byte length of the canonical RIFF/WAVE header written by the recorder.
+/// Length of the RIFF/WAVE header that the recorder writes.
 const int kWavHeaderBytes = 44;
 
-/// Duration of a PCM WAV file computed from its byte length.
-///
-/// Returns null when the file is too short to contain audio payload.
+/// Duration of a PCM WAV from its length; null when it holds no audio.
 int? wavDurationMs({
   required int fileBytes,
   required int sampleRate,

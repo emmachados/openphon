@@ -5,8 +5,7 @@ import 'dart:ui' as ui;
 
 import '../rust/api/core.dart' as rust;
 
-/// A rendered spectrogram image tagged with the absolute time/frequency
-/// range it covers, so the painter can position it under any viewport.
+/// Spectrogram image with the time and frequency range it covers.
 class SpectrogramImage {
   SpectrogramImage({
     required this.image,
@@ -15,7 +14,7 @@ class SpectrogramImage {
     required this.maxFreqHz,
   });
 
-  /// Image pixels: x = time (t0..t1), y = frequency (maxFreqHz..0 top-down).
+  /// x = time (t0..t1), y = frequency (maxFreqHz at the top).
   final ui.Image image;
   final double t0;
   final double t1;
@@ -24,8 +23,11 @@ class SpectrogramImage {
   void dispose() => image.dispose();
 }
 
-/// Grayscale conversion, Praat-style: white = quiet, black = loud, with a
-/// dynamic range below the per-image maximum. Runs in a worker isolate.
+/// The core writes -200 dB for zeros; one step of a 24-bit file is about
+/// -100 dB.
+const _silenceDb = -150.0;
+
+/// Grayscale as in Praat: white = quiet, black = loud. Runs in an isolate.
 Uint8List _dbToRgba(
   Float32List valuesDb,
   int nFrames,
@@ -38,7 +40,8 @@ Uint8List _dbToRgba(
   }
   final floor = maxDb - dynamicRangeDb;
   final out = Uint8List(nFrames * nBins * 4);
-  // Image rows top-down = high frequency first.
+  if (maxDb < _silenceDb) return out..fillRange(0, out.length, 255);
+  // Top row = highest frequency.
   for (var y = 0; y < nBins; y++) {
     final bin = nBins - 1 - y;
     for (var x = 0; x < nFrames; x++) {
@@ -80,13 +83,12 @@ Future<SpectrogramImage?> buildSpectrogramImage(
     image: image,
     t0: sg.firstTimeS - halfStep,
     t1: sg.firstTimeS + (sg.nFrames - 1) * sg.timeStepS + halfStep,
-    // Bin i sits at i * freqStepHz; the top pixel row is the highest bin.
+    // Bin i is at i * freqStepHz.
     maxFreqHz: (sg.nBins - 1) * sg.freqStepHz,
   );
 }
 
-/// Request descriptor quantized to the frame grid so equivalent viewports
-/// hit the cache.
+/// Request rounded to the frame grid; the key of the cache.
 class SpectrogramRequest {
   SpectrogramRequest({
     required this.t0,
@@ -99,7 +101,7 @@ class SpectrogramRequest {
   final double t1;
   final double timeStepS;
 
-  /// Hash of every analysis setting that affects pixel values.
+  /// Hash of the settings that affect pixel values.
   final int settingsKey;
 
   @override
@@ -114,12 +116,15 @@ class SpectrogramRequest {
   int get hashCode => Object.hash(t0, t1, timeStepS, settingsKey);
 }
 
-/// Small LRU of rendered images + single-flight, latest-wins scheduling.
+/// Small LRU cache that computes one image at a time.
 class SpectrogramCache {
   SpectrogramCache({this.capacity = 6});
 
   final int capacity;
   final _entries = <SpectrogramRequest, SpectrogramImage>{};
+
+  /// Last image handed out, which may be on screen.
+  SpectrogramImage? _shown;
   int _generation = 0;
   bool _inFlight = false;
   SpectrogramRequest? _pending;
@@ -127,12 +132,11 @@ class SpectrogramCache {
 
   SpectrogramImage? lookup(SpectrogramRequest req) {
     final hit = _entries.remove(req);
-    if (hit != null) _entries[req] = hit; // move to most-recent
+    if (hit != null) _shown = _entries[req] = hit; // move to most-recent
     return hit;
   }
 
-  /// Compute (or fetch) the image for [req]; stale in-flight results are
-  /// dropped. [onReady] fires only for the newest surviving request.
+  /// Computes or fetches the image. Only the latest request gets [onReady].
   void request(
     SpectrogramRequest req,
     Future<SpectrogramImage?> Function(SpectrogramRequest) compute,
@@ -145,7 +149,7 @@ class SpectrogramCache {
     _compute = compute;
     _pending = req;
     final gen = ++_generation;
-    if (_inFlight) return; // latest-wins: picked up when current lands
+    if (_inFlight) return; // starts when the current one ends
     _run(gen, onReady);
   }
 
@@ -164,7 +168,10 @@ class SpectrogramCache {
       }
       if (image != null) {
         _insert(req, image);
-        if (_generation == gen || _pending == null) onReady(image);
+        if (_generation == gen || _pending == null) {
+          _shown = image;
+          onReady(image);
+        }
       }
       if (_pending == null) return;
       gen = _generation;
@@ -173,9 +180,11 @@ class SpectrogramCache {
 
   void _insert(SpectrogramRequest req, SpectrogramImage image) {
     _entries[req] = image;
-    while (_entries.length > capacity) {
-      final oldest = _entries.keys.first;
-      _entries.remove(oldest)!.dispose();
+    for (final MapEntry(:key, :value) in _entries.entries.toList()) {
+      if (_entries.length <= capacity) break;
+      if (value == image || value == _shown) continue;
+      _entries.remove(key);
+      value.dispose();
     }
   }
 
@@ -184,6 +193,7 @@ class SpectrogramCache {
       e.dispose();
     }
     _entries.clear();
+    _shown = null;
     _generation++;
     _pending = null;
   }

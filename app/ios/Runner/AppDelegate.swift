@@ -1,3 +1,4 @@
+import AVFAudio
 import Flutter
 import UIKit
 
@@ -17,7 +18,20 @@ import UIKit
     let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "OpenphonStorage")!
     storageChannel = FlutterMethodChannel(
       name: "app.openphon/storage", binaryMessenger: registrar.messenger())
+    NotificationCenter.default.addObserver(
+      forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+    ) { [weak self] notification in
+      let type = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+      if type == AVAudioSession.InterruptionType.began.rawValue {
+        self?.storageChannel?.invokeMethod("recordingInterrupted", arguments: nil)
+      }
+    }
     storageChannel?.setMethodCallHandler { call, result in
+      if call.method == "openAppSettings" {
+        UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
+        result(nil)
+        return
+      }
       guard call.method == "excludeLibraryFromBackup" else {
         result(FlutterMethodNotImplemented)
         return

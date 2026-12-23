@@ -4,8 +4,7 @@ import 'package:path/path.dart' as p;
 
 import '../rust/api/core.dart' as rust;
 
-/// Prepare the replacement beside the original so a failed write cannot
-/// truncate the saved annotation. Rename only after the new data is flushed.
+/// Replaces the saved annotation by renaming a complete copy.
 Future<void> writeAnnotationAtomically({
   required String path,
   required rust.TextGridData data,

@@ -17,13 +17,12 @@ import 'package:openphon/src/rust/api/core.dart' as rust;
 import 'package:openphon/src/rust/frb_generated.dart';
 import 'package:openphon/src/ui/analysis/analysis_view.dart';
 import 'package:openphon/src/ui/analysis/spectrogram_view.dart';
+import 'package:openphon/src/ui/analysis/transport_bar.dart';
 import 'package:path/path.dart' as p;
 
-/// 16-bit mono WAV of a band-limited 150 Hz harmonic complex. Each frame
-/// offers the true period and its multiples as candidates. (A pulse train
-/// built without band-limiting is not usable here: at 16 kHz its 150 Hz
-/// period is not a whole number of samples, and the sampled waveform only
-/// repeats exactly every third period.)
+/// 16-bit mono WAV of a band-limited 150 Hz harmonic complex, whose frames have
+/// the true period and its multiples as candidates. A plain pulse train would
+/// repeat only every third period at 16 kHz.
 Uint8List harmonicWav({required int sampleRate, required double seconds}) {
   final n = (sampleRate * seconds).round();
   final v = Float64List(n);
@@ -59,12 +58,16 @@ Uint8List harmonicWav({required int sampleRate, required double seconds}) {
   return b.toBytes();
 }
 
+Finder _tab(String name) => find.descendant(
+  of: find.byType(SegmentedButton<ToolTab>),
+  matching: find.text(name),
+);
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(RustLib.init);
 
-  testWidgets('pitch edits are made by touch, saved beside the WAV and '
-      'reapplied on reopening', (tester) async {
+  testWidgets('pitch edits by touch are saved and reapplied', (tester) async {
     final root = await libraryRoot();
     final rel = p.join('recordings', 'pitch_edit_test.wav');
     final wav = File(p.join(root.path, rel));
@@ -95,6 +98,7 @@ void main() {
     Future<void> open() async {
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('en'),
           localizationsDelegates: const [
             AppLocalizations.delegate,
             GlobalMaterialLocalizations.delegate,
@@ -131,14 +135,14 @@ void main() {
         .sublist(mid * auto.maxCandidates, (mid + 1) * auto.maxCandidates)
         .firstWhere((f) => f > 0 && (f - auto.f0Hz[mid]).abs() > 10);
 
-    // Edit mode through the toolbar, then zoom so candidates are drawn.
-    await tester.tap(find.byTooltip('Edit pitch'));
+    // Zoom until the candidates are drawn.
+    await tester.tap(_tab('F0'));
     await tester.pump();
     expect(c.pitchEditMode, isTrue);
     c.setViewport(auto.timesS[mid] - 0.1, auto.timesS[mid] + 0.1);
     await tester.pump();
 
-    // Tap an alternative candidate of the middle frame where it is drawn.
+    // Tap another candidate of the middle frame.
     final plot = tester.getRect(find.byType(SpectrogramView));
     final plotWidth = plot.width - kFreqAxisWidth;
     final plotHeight = plot.height - kTimeAxisHeight;
@@ -149,13 +153,12 @@ void main() {
         (auto.timesS[mid] - c.viewport.t0) / c.viewport.span * plotWidth;
     final y = plot.top + (1 - frac) * plotHeight;
     await tester.tapAt(Offset(x, y));
-    // The viewport also recognises double taps, so a single tap resolves
-    // only after the double-tap timeout.
+    // A single tap resolves after the double-tap timeout.
     await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
     expect(c.pitchEditor!.valueAt(mid), sub);
     expect(c.f0Track!.f0Hz[mid], sub);
 
-    // Octave down over a selection, through the edit bar.
+    // Octave down over a selection.
     c.setSelection(TimeSelection(auto.timesS[mid + 5], auto.timesS[mid + 10]));
     await tester.pump();
     await tester.tap(find.byTooltip('Octave down (selection)'));
@@ -170,21 +173,20 @@ void main() {
     expect(stored.timesS.length, 6);
     expect(stored.f0MinHz, c.pitchFloorHz);
 
-    // Undo once from the bar: the octave step goes, the tap stays.
-    await tester.tap(find.byTooltip('Undo (Ctrl+Z)').last);
+    // Undo the octave step; the tap stays.
+    await tester.tap(find.byTooltip('Undo'));
     await tester.pump();
     expect(c.pitchEditor!.editedCount, 1);
     await tester.runAsync(() => c.pitchEditsSaved);
 
-    // Reopen: the saved correction is applied to the fresh track.
+    // The saved correction is applied to the fresh track.
     await open();
     expect(c.pitchEditor!.editedCount, 1);
     expect(c.f0Track!.f0Hz[mid], closeTo(sub, 1e-3));
     expect(c.f0EditedMask![mid], isTrue);
 
-    // The voice report follows the corrected track: with the second half
-    // set unvoiced, a selection straddling it loses about half its pulses.
-    await tester.tap(find.byTooltip('Edit pitch'));
+    // With the second half unvoiced, the report has about half the pulses.
+    await tester.tap(_tab('F0'));
     await tester.pump();
     c.setSelection(TimeSelection(auto.timesS[mid], auto.timesS.last));
     await tester.pump();
@@ -211,6 +213,8 @@ void main() {
       edited.nPeriods.toDouble(),
       lessThan(0.7 * automatic.nPeriods.toDouble()),
     );
+    await tester.tap(_tab('Measure'));
+    await tester.pump();
     await tester.tap(find.byTooltip('Voice report'));
     final shown = find.descendant(
       of: find.byType(AlertDialog),

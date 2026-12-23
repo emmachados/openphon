@@ -234,8 +234,8 @@ class Recording extends DataClass implements Insertable<Recording> {
   final int id;
   final String name;
 
-  /// Path of the WAV file, relative to the app documents directory so the
-  /// library survives container moves on iOS.
+  /// Path of the WAV file, relative to [libraryRoot] (the application-support
+  /// directory) so the library survives container moves on iOS.
   final String relativePath;
   final DateTime createdAt;
   final int? durationMs;

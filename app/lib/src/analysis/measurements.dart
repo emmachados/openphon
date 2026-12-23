@@ -1,12 +1,12 @@
 import '../annotation/annotation_model.dart';
 import '../rust/api/core.dart' as rust;
 
-/// Per-interval measurement recipe, the in-app twin of the CLI's
-/// `openphon measure`: duration, mean/median F0 over voiced frames, F1–F3
-/// at the interval midpoint, mean intensity. Null marks an unavailable
-/// measurement; raw tracks retain their zero sentinel. When manual
-/// pitch edits apply, a final `f0_edited_frames` column counts the edited
-/// frames in each interval, as the CLI does.
+/// Level that the core gives to digital silence.
+const _digitalSilenceDb = -300.0;
+
+/// Measurements of one interval, as in the CLI's `openphon measure`: mean and
+/// median F0 over voiced frames, F1-F3 at the midpoint, mean intensity. Null
+/// when not available.
 class IntervalMeasure {
   const IntervalMeasure({
     required this.label,
@@ -28,16 +28,18 @@ class IntervalMeasure {
   final double? meanF0Hz;
   final double? medianF0Hz;
 
-  /// F1..F3 at the nearest frame inside the interval (null = missing).
+  /// F1-F3 at the frame nearest the midpoint; null where one is missing.
   final List<double?> fMidHz;
   final double? meanIntensityDb;
 
-  /// Finite F0 samples in the interval, including unvoiced zero samples.
+  /// F0 frames in the interval, unvoiced ones included.
   final int f0Frames;
   final int voicedF0Frames;
+
+  /// Intensity frames averaged, without digital silence.
   final int intensityFrames;
 
-  /// Manually corrected F0 frames inside the interval.
+  /// F0 frames corrected by hand.
   final int f0EditedFrames;
 
   double get durationS => tmaxS - tminS;
@@ -88,7 +90,11 @@ List<IntervalMeasure> measureIntervals(
       for (var i = 0; i < intensity.timesS.length; i++) {
         final t = intensity.timesS[i];
         final v = intensity.db[i];
-        if (t.isFinite && t >= iv.xmin && t < iv.xmax && v.isFinite) {
+        if (t.isFinite &&
+            t >= iv.xmin &&
+            t < iv.xmax &&
+            v.isFinite &&
+            v > _digitalSilenceDb) {
           sum += v;
           intensityFrames++;
         }
@@ -141,7 +147,7 @@ String _csvEscape(String s) =>
     ? '"${s.replaceAll('"', '""')}"'
     : s;
 
-/// One recording's contribution to a library-wide batch export.
+/// One recording in a library export.
 class FileMeasures {
   const FileMeasures({
     required this.file,
@@ -154,12 +160,11 @@ class FileMeasures {
   final String tierName;
   final List<IntervalMeasure> rows;
 
-  /// Whether manual pitch edits were applied to this recording.
+  /// Whether manual pitch edits were applied.
   final bool pitchEdited;
 }
 
-/// Library-wide batch CSV: the same columns as [measurementsCsv] with a
-/// leading `file` column, matching the CLI's directory-input mode.
+/// CSV of several recordings: [measurementsCsv] with a leading `file` column.
 String batchMeasurementsCsv(List<FileMeasures> files) {
   final edited = files.any((f) => f.pitchEdited);
   final b = StringBuffer(
@@ -178,9 +183,8 @@ String batchMeasurementsCsv(List<FileMeasures> files) {
   return b.toString();
 }
 
-/// Same header and formatting as the CLI's `measure` output;
-/// [editedColumn] adds `f0_edited_frames`, which the CLI writes when a
-/// pitch edits file applies.
+/// CSV as the CLI's `measure` writes it. [editedColumn] adds
+/// `f0_edited_frames`.
 String measurementsCsv(
   String tierName,
   List<IntervalMeasure> rows, {

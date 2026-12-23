@@ -51,34 +51,33 @@ void main() {
     expect(c.selection!.t1, 0.5);
   });
 
-  test('tap on point tier snaps the cursor to a nearby point', () {
+  test('tap snaps to a nearby point', () {
     final c = _controller();
     c.annotationTap(1, 1.02, tolS: 0.05);
     expect(c.activeTier, 1);
     expect(c.cursorTimeS, 1.0);
     expect(c.annotationHit!.isPoint, isTrue);
     expect(c.annotationHit!.index, 0);
-    // Outside tolerance: cursor stays at the tap time, no hit.
+    // Outside the tolerance.
     c.annotationTap(1, 1.5, tolS: 0.05);
     expect(c.cursorTimeS, 1.5);
     expect(c.annotationHit, isNull);
     expect(c.selection, isNull);
   });
 
-  test('tap near an interior boundary selects it instead of the interval', () {
+  test('tap near a boundary selects it', () {
     final c = _controller();
     c.annotationTap(0, 0.51, tolS: 0.05);
     expect(c.annotationHit!.isPoint, isFalse);
     expect(c.annotationHit!.index, 1);
     expect(c.cursorTimeS, 0.5);
     expect(c.selection, isNull); // boundary tap does not select the interval
-    // A later interval tap clears the boundary selection.
     c.annotationTap(0, 1.3, tolS: 0.05);
     expect(c.annotationHit, isNull);
     expect(c.selection, isNotNull);
   });
 
-  test('tap is ignored without annotation or with a bad tier index', () {
+  test('tap without annotation or on a bad tier', () {
     final c = _controller();
     c.annotationTap(5, 1.0);
     expect(c.selection, isNull);

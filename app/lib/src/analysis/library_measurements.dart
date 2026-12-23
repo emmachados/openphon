@@ -6,25 +6,24 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import '../data/database.dart';
+import '../version.dart';
 import 'analysis_settings.dart';
 
-// Both native bridge formant entry points inherit these values from
-// core/src/formant.rs::FormantParams::default(). They are not spectrogram
-// parameters. The metadata contract records them explicitly for reproduction.
+// FormantParams::default() in core/src/formant.rs.
 const _formantWindowS = 0.025;
 const _formantPreEmphasisHz = 50.0;
-const _formantMaxBandwidthHz = 400.0;
 
 Map<String, Object?> _effectiveFormantAnalysis(AnalysisSettings settings) => {
   'method': 'burg_lpc',
-  'algorithm_revision': 4,
+  'algorithm_revision': 5,
   'parameters': {
     'time_step_s': settings.trackTimeStepS,
     'max_formants': settings.maxFormants,
     'ceiling_hz': settings.formantCeilingHz,
     'window_s': _formantWindowS,
     'pre_emphasis_hz': _formantPreEmphasisHz,
-    'max_bandwidth_hz': _formantMaxBandwidthHz,
+    'bandwidth_filter': settings.formantBandwidthFilter,
+    'max_bandwidth_hz': settings.formantMaxBandwidthHz,
   },
   'working_sample_rate_hz': 2.0 * settings.formantCeilingHz,
   'physical_window_s': 2.0 * _formantWindowS,
@@ -34,12 +33,23 @@ Map<String, Object?> _effectiveFormantAnalysis(AnalysisSettings settings) => {
     'centering_arithmetic': 'subtract_first_sample_then_subtract_residual_mean',
   },
   'resampling': {
-    'method': 'hann_windowed_sinc',
-    'base_half_width_samples': 32,
-    'cutoff_guard': 0.95,
+    'method': 'windowed_sinc',
     'rate_ratio': 'working_sample_rate_hz / input_sample_rate_hz',
-    'half_width_input_samples': 'ceil(32 / min(1, rate_ratio))',
-    'cutoff_relative_to_input_nyquist': '0.95 * min(1, rate_ratio)',
+    'downsampling': {
+      'window': 'kaiser',
+      'minus_6_db_frequency': 'output_nyquist',
+      'transition_width_hz': 200.0,
+      'stopband_attenuation_db': 60.0,
+      'kaiser_beta': '0.1102 * (60 - 8.7)',
+      'half_width_input_samples':
+          'ceil(((60 - 8) / (2.285 * 2 * pi * 200 / input_sample_rate_hz) + 1) / 2)',
+      'cutoff_relative_to_input_nyquist': 'rate_ratio',
+    },
+    'upsampling': {
+      'window': 'hann',
+      'half_width_input_samples': 32,
+      'cutoff_relative_to_input_nyquist': 0.95,
+    },
     'kernel_normalization': 'unit_sum_full_kernel_per_output_phase',
     'interior_accumulation': 'local_anchor_plus_weighted_sample_differences',
     'boundary_accumulation': 'weighted_samples_with_zero_extension',
@@ -70,20 +80,24 @@ Map<String, Object?> _effectiveFormantAnalysis(AnalysisSettings settings) => {
     'frequency_lower_bound_hz': 50.0,
     'frequency_upper_margin_hz': 50.0,
     'frequency_bounds': 'exclusive',
-    'bandwidth_upper_bound': 'inclusive',
+    'bandwidth_upper_bound': settings.formantBandwidthFilter
+        ? 'inclusive'
+        : 'none',
     'outside_unit_circle_roots':
         'reflect_to_reciprocal_magnitude_preserving_angle',
     'bandwidth_definition':
         'working_sample_rate_hz / pi * abs(ln(root_magnitude))',
-    'slot_assignment': 'ascending_frequency_after_filtering',
-    'removed_candidates':
-        'Removed before numbering; higher survivors shift down.',
+    'slot_assignment': settings.formantBandwidthFilter
+        ? 'ascending_frequency_after_filtering'
+        : 'ascending_frequency_within_bounds',
+    'removed_candidates': settings.formantBandwidthFilter
+        ? 'Removed before numbering; higher survivors shift down.'
+        : 'Only those outside the frequency bounds, before numbering.',
     'missing_slots': 'Trailing slots after the last surviving candidate.',
   },
 };
 
-/// Resolve exactly the settings used by a recording; corrupt stored settings
-/// must be reported as an exclusion instead of silently changing the recipe.
+/// Settings of a recording. Throws when the stored ones are corrupt.
 AnalysisSettings settingsForRecording(
   Recording recording,
   AnalysisSettings fallback,
@@ -96,9 +110,7 @@ AnalysisSettings settingsForRecording(
   return settings;
 }
 
-/// Metadata for both successful measurements and explicitly excluded files.
-/// Source errors remain in the report even when a missing WAV caused the
-/// exclusion; metadata collection never hides the original outcome.
+/// Metadata of a measured or excluded recording, with any error in its files.
 Future<Map<String, Object?>> recordingMeasurementProvenance({
   required Recording recording,
   required String wavPath,
@@ -139,8 +151,7 @@ Future<Map<String, Object?>> _sourceIdentity(String path) async {
   return identity;
 }
 
-/// Versioned recipe metadata accompanies the CSV, whose empty cells cannot
-/// by themselves distinguish an unvoiced interval from a track with no frames.
+/// Goes with the CSV, where an empty cell can mean unvoiced or no frames.
 String measurementsMetadataJson({
   required String softwareVersion,
   required String tierName,
@@ -170,16 +181,16 @@ String measurementsMetadataJson({
   'recordings': recordings,
 });
 
-/// Read the source version shipped with this build. This does not claim to
-/// identify platform build-name/build-number overrides applied during signing.
+/// Release and build number of the bundled pubspec.yaml, as in 0.1.0-rc.6+6.
+/// Overrides such as `--build-number` are not seen here.
 Future<String> loadAppVersion({AssetBundle? bundle}) async {
   final manifest = await (bundle ?? rootBundle).loadString('pubspec.yaml');
   final match = RegExp(
-    r'^version:\s*([^\s#]+)',
+    r'^version:\s*["\x27]?[\d.]+(\+\w+)?',
     multiLine: true,
   ).firstMatch(manifest);
   if (match == null) {
     throw const FormatException('Bundled pubspec.yaml has no version.');
   }
-  return match.group(1)!.replaceAll(RegExp(r'''^["']|["']$'''), '');
+  return '$releaseVersion${match[1] ?? ''}';
 }

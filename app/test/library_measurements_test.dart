@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openphon/src/analysis/analysis_settings.dart';
 import 'package:openphon/src/analysis/library_measurements.dart';
 import 'package:openphon/src/data/database.dart';
+import 'package:openphon/src/version.dart';
 
 Recording recording({String? settings}) => Recording(
   id: 7,
@@ -134,9 +135,9 @@ void main() {
   test('source version is read from the bundled manifest', () async {
     expect(
       await loadAppVersion(
-        bundle: ManifestBundle('name: openphon\nversion: 2.3.4+5\n'),
+        bundle: ManifestBundle('name: openphon\nversion: 0.1.0+5\n'),
       ),
-      '2.3.4+5',
+      '$releaseVersion+5',
     );
     await expectLater(
       loadAppVersion(bundle: ManifestBundle('name: openphon\n')),
@@ -179,17 +180,17 @@ void main() {
       expect(formants['physical_window_s'], 0.05);
       expect(formants['lpc_order'], 8);
 
-      // This is the exported scientific recipe contract. Spectrogram
-      // settings above deliberately differ from the fixed formant settings.
+      // The formant settings, which differ from those of the spectrogram.
       expect(parameters, {
         'time_step_s': 0.02,
         'max_formants': 4,
         'ceiling_hz': 5000,
         'window_s': 0.025,
         'pre_emphasis_hz': 50.0,
-        'max_bandwidth_hz': 400.0,
+        'bandwidth_filter': false,
+        'max_bandwidth_hz': null,
       });
-      expect(formants['algorithm_revision'], 4);
+      expect(formants['algorithm_revision'], 5);
       expect(formants['root_solver']['maximum_iterations'], 200);
       expect(formants['root_solver']['relative_step_tolerance'], 1e-12);
       expect(
@@ -202,17 +203,22 @@ void main() {
             'subtract_first_sample_then_subtract_residual_mean',
       });
       final resampling = formants['resampling'] as Map;
-      expect(resampling['method'], 'hann_windowed_sinc');
-      expect(resampling['base_half_width_samples'], 32);
-      expect(resampling['cutoff_guard'], 0.95);
-      expect(
-        resampling['half_width_input_samples'],
-        'ceil(32 / min(1, rate_ratio))',
-      );
-      expect(
-        resampling['cutoff_relative_to_input_nyquist'],
-        '0.95 * min(1, rate_ratio)',
-      );
+      expect(resampling['method'], 'windowed_sinc');
+      expect(resampling['downsampling'], {
+        'window': 'kaiser',
+        'minus_6_db_frequency': 'output_nyquist',
+        'transition_width_hz': 200.0,
+        'stopband_attenuation_db': 60.0,
+        'kaiser_beta': '0.1102 * (60 - 8.7)',
+        'half_width_input_samples':
+            'ceil(((60 - 8) / (2.285 * 2 * pi * 200 / input_sample_rate_hz) + 1) / 2)',
+        'cutoff_relative_to_input_nyquist': 'rate_ratio',
+      });
+      expect(resampling['upsampling'], {
+        'window': 'hann',
+        'half_width_input_samples': 32,
+        'cutoff_relative_to_input_nyquist': 0.95,
+      });
       expect(
         resampling['kernel_normalization'],
         'unit_sum_full_kernel_per_output_phase',
@@ -236,14 +242,11 @@ void main() {
         'subtract_first_sample_then_subtract_residual_mean',
       );
       final selection = formants['candidate_selection'] as Map;
-      expect(
-        selection['slot_assignment'],
-        'ascending_frequency_after_filtering',
-      );
+      expect(selection['slot_assignment'], 'ascending_frequency_within_bounds');
       expect(selection['frequency_lower_bound_hz'], 50);
       expect(selection['frequency_upper_margin_hz'], 50);
       expect(selection['frequency_bounds'], 'exclusive');
-      expect(selection['bandwidth_upper_bound'], 'inclusive');
+      expect(selection['bandwidth_upper_bound'], 'none');
       expect(
         selection['outside_unit_circle_roots'],
         'reflect_to_reciprocal_magnitude_preserving_angle',
@@ -254,7 +257,7 @@ void main() {
       );
       expect(
         selection['removed_candidates'],
-        contains('higher survivors shift down'),
+        'Only those outside the frequency bounds, before numbering.',
       );
 
       final exported =
@@ -270,4 +273,52 @@ void main() {
       expect(exported['recordings'][0]['formant_analysis'], formants);
     },
   );
+
+  test('the metadata states the bandwidth filter', () async {
+    final dir = await Directory.systemTemp.createTemp('openphon-filter-');
+    addTearDown(() => dir.delete(recursive: true));
+    final wav = await File('${dir.path}/take.wav').writeAsString('audio');
+    Future<Map> formants(AnalysisSettings settings) async {
+      final result = await recordingMeasurementProvenance(
+        recording: recording(settings: settings.toJson()),
+        wavPath: wav.path,
+        settings: settings,
+        status: 'measured',
+      );
+      expect(
+        (result['analysis_settings'] as Map)['formantBandwidthFilter'],
+        settings.formantBandwidthFilter,
+      );
+      return jsonDecode(jsonEncode(result['formant_analysis'])) as Map;
+    }
+
+    final off = await formants(const AnalysisSettings());
+    final on = await formants(
+      const AnalysisSettings(formantBandwidthFilter: true),
+    );
+    // Null when off, never 400 or Infinity.
+    expect(jsonEncode(off), isNot(contains('400')));
+    expect(jsonEncode(off), isNot(contains('nfinit')));
+    expect(on['parameters']['bandwidth_filter'], isTrue);
+    expect(on['parameters']['max_bandwidth_hz'], 400.0);
+    expect(on['candidate_selection']['bandwidth_upper_bound'], 'inclusive');
+    expect(
+      on['candidate_selection']['slot_assignment'],
+      'ascending_frequency_after_filtering',
+    );
+    expect(
+      on['candidate_selection']['removed_candidates'],
+      contains('higher survivors shift down'),
+    );
+    for (final m in [off, on]) {
+      m['parameters']
+        ..remove('bandwidth_filter')
+        ..remove('max_bandwidth_hz');
+      m['candidate_selection']
+        ..remove('bandwidth_upper_bound')
+        ..remove('slot_assignment')
+        ..remove('removed_candidates');
+    }
+    expect(on, off);
+  });
 }

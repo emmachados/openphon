@@ -1,7 +1,7 @@
-//! FFI surface for the app. Thin delegation to `openphon_core`; no DSP here.
+//! FFI surface of the app over `openphon_core`; no DSP here.
 //!
-//! Analysis functions are async (they run on the bridge worker pool) so a
-//! long file never blocks the Dart UI isolate.
+//! Analysis functions are async: they run on the bridge's worker pool and do
+//! not block the UI.
 
 use openphon_core::{
     formant, intensity, pitch, pitch_edits, quality, spectrogram, textgrid, voice_quality, wav,
@@ -40,7 +40,8 @@ pub struct QualityData {
     pub peak_dbfs: f64,
     /// Percentage of samples at or above one step below full scale.
     pub clipped_pct: f64,
-    /// Percentile-based SNR estimate in dB; None for silent/too-short files.
+    /// Percentile-based SNR estimate in dB; None for files that are silent, too
+    /// short or without quiet parts.
     pub est_snr_db: Option<f64>,
 }
 
@@ -254,24 +255,35 @@ pub struct FormantTrackData {
     pub bandwidths_hz: Vec<f64>,
 }
 
+/// `max_bandwidth_hz` drops wider poles before the formants are numbered;
+/// without it, every pole in band is reported.
 pub fn formant_track(
     path: String,
     time_step_s: f64,
     max_formants: u32,
     ceiling_hz: f64,
+    max_bandwidth_hz: Option<f64>,
 ) -> Result<FormantTrackData, String> {
     let w = wav::WavData::from_file(&path)?;
-    let t = formant::track_formants(
-        &w.samples,
-        w.sample_rate,
-        &formant::FormantParams {
-            time_step_s,
-            max_formants: max_formants as usize,
-            ceiling_hz,
-            ..Default::default()
-        },
-    );
+    let params = formant_params(time_step_s, max_formants, ceiling_hz, max_bandwidth_hz);
+    let t = formant::track_formants(&w.samples, w.sample_rate, &params);
     Ok(formant_to_data(t, max_formants))
+}
+
+fn formant_params(
+    time_step_s: f64,
+    max_formants: u32,
+    ceiling_hz: f64,
+    max_bandwidth_hz: Option<f64>,
+) -> formant::FormantParams {
+    let d = formant::FormantParams::default();
+    formant::FormantParams {
+        time_step_s,
+        max_formants: max_formants as usize,
+        ceiling_hz,
+        max_bandwidth_hz: max_bandwidth_hz.unwrap_or(d.max_bandwidth_hz),
+        ..d
+    }
 }
 
 fn formant_to_data(t: formant::FormantTrack, max_formants: u32) -> FormantTrackData {
@@ -300,8 +312,7 @@ pub struct WaveformEnvelope {
     pub max: Vec<f32>,
 }
 
-/// A WAV loaded once into memory; analysis methods reuse the samples so
-/// interactive viewport queries never re-read or re-parse the file.
+/// A WAV loaded once into memory, for repeated queries.
 #[flutter_rust_bridge::frb(opaque)]
 pub struct Sound {
     wav: wav::WavData,
@@ -426,13 +437,11 @@ impl Sound {
         }
     }
 
-    /// Voice report over `[t0_s, t1_s]` (clamped to the file). An empty or
-    /// inverted range yields an empty report rather than an error, so the
-    /// UI can treat "nothing analyzable" uniformly with "too short".
+    /// Voice report over `[t0_s, t1_s]`, clamped to the file; empty for an
+    /// empty or inverted range.
     ///
-    /// `f0`, when given, is the whole recording's displayed track, manual
-    /// corrections included; its frames inside the range drive the glottal
-    /// pulses and the F0 summary. Without it the range is tracked afresh.
+    /// `f0` is the displayed track of the whole recording, with its manual
+    /// corrections. Without it the range is tracked again.
     pub fn voice_report(
         &self,
         t0_s: f64,
@@ -482,8 +491,7 @@ impl Sound {
         voice_report_data(r)
     }
 
-    /// Write `[t0_s, t1_s]` (clamped) as a 16-bit mono WAV at `path` —
-    /// Praat's "extract selection", for building stimuli and examples.
+    /// Write `[t0_s, t1_s]` (clamped) as a 16-bit mono WAV at `path`.
     pub fn export_range_wav(&self, t0_s: f64, t1_s: f64, path: String) -> Result<(), String> {
         let sr = self.wav.sample_rate as f64;
         let n = self.wav.samples.len();
@@ -495,24 +503,22 @@ impl Sound {
         wav::write_wav_16(&path, &self.wav.samples[i0..i1], self.wav.sample_rate)
     }
 
-    pub fn formants(&self, time_step_s: f64, max_formants: u32, ceiling_hz: f64) -> FormantTrackData {
-        let t = formant::track_formants(
-            &self.wav.samples,
-            self.wav.sample_rate,
-            &formant::FormantParams {
-                time_step_s,
-                max_formants: max_formants as usize,
-                ceiling_hz,
-                ..Default::default()
-            },
-        );
+    /// See `formant_track` for `max_bandwidth_hz`.
+    pub fn formants(
+        &self,
+        time_step_s: f64,
+        max_formants: u32,
+        ceiling_hz: f64,
+        max_bandwidth_hz: Option<f64>,
+    ) -> FormantTrackData {
+        let params = formant_params(time_step_s, max_formants, ceiling_hz, max_bandwidth_hz);
+        let t = formant::track_formants(&self.wav.samples, self.wav.sample_rate, &params);
         formant_to_data(t, max_formants)
     }
 }
 
-/// One annotation tier, flattened for the bridge. For interval tiers,
-/// `xmins`/`xmaxs`/`texts` run in parallel; for point tiers `xmins` holds
-/// the point times and `xmaxs` is empty.
+/// One annotation tier. In interval tiers `xmins`, `xmaxs` and `texts` run in
+/// parallel; in point tiers `xmins` holds the times and `xmaxs` is empty.
 pub struct TextGridTierData {
     pub is_point: bool,
     pub name: String,

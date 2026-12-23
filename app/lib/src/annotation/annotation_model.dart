@@ -2,14 +2,8 @@ import 'dart:typed_data';
 
 import '../rust/api/core.dart' show TextGridData, TextGridTierData;
 
-/// Immutable annotation document mirroring a Praat TextGrid.
-///
-/// Invariants (enforced on construction via [AnnotationDoc.fromTextGrid] and
-/// preserved by every editing operation in AnnotationEditor):
-///  - interval tiers are contiguous: intervals are sorted, adjacent
-///    (`intervals[i].xmax == intervals[i+1].xmin`) and cover exactly
-///    [xmin, xmax]; gaps in imported files are filled with empty intervals
-///  - point tiers are sorted by time with strictly increasing times
+/// Immutable annotation, as in a Praat TextGrid. Interval tiers are contiguous
+/// and cover [xmin, xmax]; the times of points increase strictly.
 class AnnotationDoc {
   const AnnotationDoc({
     required this.xmin,
@@ -17,8 +11,7 @@ class AnnotationDoc {
     required this.tiers,
   });
 
-  /// A document with a single empty interval tier spanning the recording,
-  /// used by the "New TextGrid" action.
+  /// One empty interval tier over the whole recording.
   factory AnnotationDoc.singleIntervalTier({
     required double xmin,
     required double xmax,
@@ -31,9 +24,8 @@ class AnnotationDoc {
     ],
   );
 
-  /// Builds a normalized document from bridge data (see TextGridTierData for
-  /// the flattening convention). Out-of-range times are clamped, overlapping
-  /// intervals truncated, gaps filled with empty intervals.
+  /// Clamps times out of range, truncates overlaps and fills gaps with empty
+  /// intervals. See TextGridTierData for the layout of [data].
   factory AnnotationDoc.fromTextGrid(TextGridData data) {
     final xmin = data.xmin;
     final xmax = data.xmax <= data.xmin ? data.xmin + 1e-6 : data.xmax;
@@ -48,7 +40,7 @@ class AnnotationDoc {
           );
         }
         points.sort((a, b) => a.time.compareTo(b.time));
-        // Praat forbids coincident points; drop duplicates keeping the first.
+        // Praat forbids coincident points; keep the first.
         final unique = <AnnotationPoint>[];
         for (final p in points) {
           if (unique.isEmpty || p.time > unique.last.time) unique.add(p);
@@ -86,14 +78,14 @@ class AnnotationDoc {
     return AnnotationDoc(xmin: xmin, xmax: xmax, tiers: next);
   }
 
-  /// All boundary/point times on tiers other than [excludeTier], for snapping.
+  /// Boundary and point times on the other tiers, for snapping.
   List<double> boundaryTimes({int? excludeTier}) {
     final out = <double>[];
     for (var i = 0; i < tiers.length; i++) {
       if (i == excludeTier) continue;
       switch (tiers[i]) {
         case IntervalTierModel(:final intervals):
-          // Interior boundaries only; the tier edges are not draggable targets.
+          // Interior boundaries only.
           for (var j = 1; j < intervals.length; j++) {
             out.add(intervals[j].xmin);
           }
@@ -149,12 +141,28 @@ sealed class TierModel {
   final String name;
 }
 
+/// How far a TextGrid may go past the sound: other programs round their times.
+const double kSoundEdgeToleranceS = 0.01;
+
 class IntervalTierModel extends TierModel {
   const IntervalTierModel({required super.name, required this.intervals});
   final List<Interval> intervals;
 
-  /// Index of the interval containing [t] (an interval owns [xmin, xmax)),
-  /// with the last interval also owning its xmax. Returns -1 outside range.
+  /// Drops the intervals that go past a sound of [durationS].
+  IntervalTierModel within(double durationS) => IntervalTierModel(
+    name: name,
+    intervals: [
+      for (final iv in intervals)
+        if (iv.xmin >= -kSoundEdgeToleranceS &&
+            iv.xmax <= durationS + kSoundEdgeToleranceS)
+          iv,
+    ],
+  );
+
+  int get labelled => intervals.where((iv) => iv.text.isNotEmpty).length;
+
+  /// Index of the interval [xmin, xmax) with [t]; the last one includes its
+  /// xmax. -1 out of range.
   int intervalIndexAt(double t) {
     if (intervals.isEmpty || t < intervals.first.xmin) return -1;
     if (t > intervals.last.xmax) return -1;
@@ -189,12 +197,10 @@ class AnnotationPoint {
   final String mark;
 }
 
-/// Gaps narrower than this are closed by extending the preceding interval;
-/// wider gaps get an explicit empty interval.
+/// Narrower gaps are closed by extending the preceding interval.
 const double kGapFillEpsS = 1e-6;
 
-/// Sorts, clamps to [xmin, xmax], truncates overlaps, fills gaps with empty
-/// intervals, and guarantees exact adjacency and full coverage.
+/// Sorts, clamps, truncates overlaps and fills gaps with empty intervals.
 List<Interval> normalizeIntervals(
   double xmin,
   double xmax,
@@ -205,7 +211,7 @@ List<Interval> normalizeIntervals(
   var t = xmin;
   for (final iv in sorted) {
     final b = iv.xmax.clamp(xmin, xmax).toDouble();
-    if (b <= t) continue; // fully behind the cursor: degenerate or swallowed
+    if (b <= t) continue; // empty or covered
     final a = iv.xmin.clamp(xmin, xmax).toDouble();
     if (a > t + kGapFillEpsS) {
       out.add(Interval(t, a, ''));

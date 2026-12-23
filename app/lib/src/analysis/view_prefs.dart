@@ -1,10 +1,7 @@
 import 'dart:ui' show Color;
 
-/// Display preferences for the analysis view: which layers are painted and
-/// how the track marks look. App-wide (persisted via AppPrefs), deliberately
-/// separate from [AnalysisSettings] — these change what is *drawn*, never
-/// what is computed, so hidden tracks keep feeding the readout panel and
-/// toggling back is instant.
+/// Display preferences of the analysis view: visible layers, colors, mark
+/// size. Hidden tracks are still computed for the readout.
 class ViewPrefs {
   const ViewPrefs({
     this.showSpectrogram = true,
@@ -12,26 +9,50 @@ class ViewPrefs {
     this.showFormants = true,
     this.showIntensity = true,
     this.pitchColor = defaultPitchColor,
-    this.formantColor = defaultFormantColor,
+    this.formantColor = perFormant,
     this.intensityColor = defaultIntensityColor,
     this.markScale = 1.0,
   });
 
-  /// The classic colors the app shipped with.
+  /// Classic colors.
   static const int defaultPitchColor = 0xFF1565C0;
-  static const int defaultFormantColor = 0xFFC62828;
+  static const int classicRed = 0xFFC62828;
   static const int defaultIntensityColor = 0xFF9E9D24;
 
-  /// Okabe-Ito colorblind-safe palette values used by the presets.
+  /// Value of [formantColor] that gives each formant its own color.
+  static const int perFormant = 0;
+
+  /// Distinct from both sets of colors, also for color-blind readers.
+  static const _sixthFormant = Color(0xFFD500F9);
+
+  static const _classicFormants = [
+    Color(classicRed),
+    Color(0xFFEF6C00),
+    Color(0xFF7B1FA2),
+    Color(0xFF00796B),
+    Color(0xFF5D4037),
+    _sixthFormant,
+  ];
+
+  /// Okabe-Ito colors without those of pitch and intensity.
+  static const _okabeFormants = [
+    Color(okabeVermillion),
+    Color(0xFFCC79A7),
+    Color(0xFF009E73),
+    Color(0xFF56B4E9),
+    Color(0xFF000000),
+    _sixthFormant,
+  ];
+
+  /// Okabe-Ito colors of the presets.
   static const int okabeBlue = 0xFF0072B2;
   static const int okabeVermillion = 0xFFD55E00;
   static const int okabeOrange = 0xFFE69F00;
 
-  /// Swatches offered per track in settings: the classic trio plus
-  /// Okabe-Ito's most distinguishable values on a grayscale spectrogram.
+  /// Colors offered for each track in settings.
   static const List<int> swatches = [
     defaultPitchColor,
-    defaultFormantColor,
+    classicRed,
     defaultIntensityColor,
     okabeBlue,
     okabeVermillion,
@@ -40,17 +61,17 @@ class ViewPrefs {
     0xFFCC79A7, // Okabe-Ito reddish purple
   ];
 
-  /// Appearance presets; visibility flags are left untouched.
+  /// The presets leave the visibility flags as they are.
   ViewPrefs withClassicPreset() => copyWith(
     pitchColor: defaultPitchColor,
-    formantColor: defaultFormantColor,
+    formantColor: perFormant,
     intensityColor: defaultIntensityColor,
     markScale: 1.0,
   );
 
   ViewPrefs withOkabeItoPreset() => copyWith(
     pitchColor: okabeBlue,
-    formantColor: okabeVermillion,
+    formantColor: perFormant,
     intensityColor: okabeOrange,
     markScale: 1.0,
   );
@@ -63,16 +84,22 @@ class ViewPrefs {
   final bool showFormants;
   final bool showIntensity;
 
-  /// ARGB values (ints so the JSON round-trip stays trivial).
+  /// ARGB, as in the JSON.
   final int pitchColor;
   final int formantColor;
   final int intensityColor;
 
-  /// Multiplies stroke widths and dot radii; 1.0 = classic look.
+  /// Multiplies stroke widths and dot radii.
   final double markScale;
 
   Color get pitch => Color(pitchColor);
-  Color get formant => Color(formantColor);
+
+  /// Colors of F1, F2, ...; a single one if the user chose it.
+  List<Color> get formants => formantColor != perFormant
+      ? [Color(formantColor)]
+      : pitchColor == okabeBlue
+      ? _okabeFormants
+      : _classicFormants;
   Color get intensity => Color(intensityColor);
 
   ViewPrefs copyWith({
@@ -104,12 +131,12 @@ class ViewPrefs {
     'showIntensity': showIntensity,
     'pitchColor': pitchColor,
     'formantColor': formantColor,
+    'formantColorChosen': formantColor != perFormant,
     'intensityColor': intensityColor,
     'markScale': markScale,
   };
 
-  /// Tolerant of missing or wrongly typed keys: anything unreadable falls
-  /// back to its default, so prefs from other versions never break loading.
+  /// Unreadable values take their defaults.
   factory ViewPrefs.fromMap(Map<String, dynamic> map) {
     bool b(String key, bool fallback) =>
         map[key] is bool ? map[key] as bool : fallback;
@@ -117,17 +144,20 @@ class ViewPrefs {
         map[key] is int ? map[key] as int : fallback;
     const d = ViewPrefs();
     final scale = map['markScale'];
+    // Older files hold one color for all formants, picked or not.
+    final formant = i('formantColor', d.formantColor);
+    final oldPreset =
+        !map.containsKey('formantColorChosen') &&
+        (formant == classicRed || formant == okabeVermillion);
     return ViewPrefs(
       showSpectrogram: b('showSpectrogram', d.showSpectrogram),
       showPitch: b('showPitch', d.showPitch),
       showFormants: b('showFormants', d.showFormants),
       showIntensity: b('showIntensity', d.showIntensity),
       pitchColor: i('pitchColor', d.pitchColor),
-      formantColor: i('formantColor', d.formantColor),
+      formantColor: oldPreset ? perFormant : formant,
       intensityColor: i('intensityColor', d.intensityColor),
-      markScale: scale is num
-          ? scale.toDouble().clamp(0.5, 3.0)
-          : d.markScale,
+      markScale: scale is num ? scale.toDouble().clamp(0.5, 3.0) : d.markScale,
     );
   }
 

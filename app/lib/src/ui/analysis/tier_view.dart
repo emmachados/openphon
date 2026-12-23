@@ -11,28 +11,26 @@ import '../../analysis/analysis_controller.dart';
 import '../../analysis/viewport_math.dart';
 import '../../annotation/annotation_model.dart';
 import 'spectrogram_view.dart' show kFreqAxisWidth;
+import '../numbers.dart';
 
 /// Height of one annotation tier row.
 const double kTierHeight = 36;
 
-/// Hit slop for boundaries/points, in screen px, for a precise pointer
-/// (mouse/stylus/trackpad).
+/// Reach of a boundary or point in px, for a mouse, trackpad or stylus.
 const double _kHitPx = 8;
 
-/// Hit slop for a finger: half of a 48dp Material touch target, so two
-/// boundaries 48px apart remain individually addressable.
+/// For a finger: half of a 48 dp target.
 const double _kHitPxTouch = 24;
 
-/// Snap distance for boundary drags, in screen px.
+/// Snap distance of a drag, in px.
 const double _kSnapPx = 6;
 
-/// Snap distance for finger drags; wider because the finger occludes the
-/// exact position.
+/// For a finger, which hides the exact position.
 const double _kSnapPxTouch = 10;
 
-/// Label shown next to a boundary/point while it is dragged; the finger
-/// (or cursor) covers the boundary itself, so the time floats beside it.
-String dragTimeLabel(double timeS) => '${timeS.toStringAsFixed(3)} s';
+/// Time shown beside a boundary or point while it is dragged.
+String dragTimeLabel(double timeS, AppLocalizations l10n) =>
+    '${l10n.number(timeS, 3)} s';
 
 double _hitPxFor(PointerDeviceKind? kind) =>
     kind == PointerDeviceKind.touch ? _kHitPxTouch : _kHitPx;
@@ -40,14 +38,9 @@ double _hitPxFor(PointerDeviceKind? kind) =>
 double _snapPxFor(PointerDeviceKind? kind) =>
     kind == PointerDeviceKind.touch ? _kSnapPxTouch : _kSnapPx;
 
-/// Annotation tier strip under the spectrogram: one row per tier, sharing
-/// the controller's time viewport and horizontal mapping (left gutter shows
-/// the tier names). Collapses to nothing while no TextGrid is loaded.
-///
-/// Interactions (pointer): tap activates the tier and selects the tapped
-/// interval, or the boundary/point within reach (Delete removes it); drag
-/// moves a boundary/point, snapping to other tiers' times; double-tap
-/// edits the label inline (Enter commits, Esc cancels).
+/// Annotation tiers under the spectrogram, on the same time axis. A tap selects
+/// an interval, boundary or point; a drag moves a boundary or point; a double
+/// tap edits the label.
 class TierView extends StatefulWidget {
   const TierView({super.key, required this.controller});
 
@@ -57,7 +50,7 @@ class TierView extends StatefulWidget {
   State<TierView> createState() => _TierViewState();
 }
 
-/// Inline label editing session.
+/// Label being edited.
 class _LabelEdit {
   _LabelEdit(this.tier, this.index, this.isPoint, String initial)
     : text = TextEditingController(text: initial);
@@ -83,7 +76,23 @@ class _TierViewState extends State<TierView> {
   AnalysisController get c => widget.controller;
 
   @override
+  void initState() {
+    super.initState();
+    c.commitLabel = _commitEdit;
+  }
+
+  @override
+  void didUpdateWidget(TierView old) {
+    super.didUpdateWidget(old);
+    if (old.controller == c) return;
+    // The label being typed belongs to the other recording.
+    _closeEdit();
+    c.commitLabel = _commitEdit;
+  }
+
+  @override
   void dispose() {
+    if (c.commitLabel == _commitEdit) c.commitLabel = null;
     _edit?.dispose();
     super.dispose();
   }
@@ -103,7 +112,7 @@ class _TierViewState extends State<TierView> {
   int _tierAt(double dy, AnnotationDoc doc) =>
       (dy ~/ kTierHeight).clamp(0, doc.tiers.length - 1);
 
-  /// Nearest draggable boundary/point on [tier] within the hit slop of [t].
+  /// Nearest boundary or point on [tier] within [tolS] of [t].
   (int, bool)? _hitAt(AnnotationDoc doc, int tier, double t, double tolS) {
     int? best;
     var bestDist = tolS;
@@ -134,19 +143,19 @@ class _TierViewState extends State<TierView> {
     final e = _edit;
     if (e == null) return;
     c.annotationSetLabel(e.tier, e.index, e.isPoint, e.text.text);
-    setState(() {
-      _edit = null;
-      e.dispose();
-    });
+    setState(_closeEdit);
   }
 
   void _cancelEdit() {
+    if (_edit != null) setState(_closeEdit);
+  }
+
+  void _closeEdit() {
     final e = _edit;
     if (e == null) return;
-    setState(() {
-      _edit = null;
-      e.dispose();
-    });
+    _edit = null;
+    // A focus node cannot be disposed while it reports a change.
+    WidgetsBinding.instance.addPostFrameCallback((_) => e.dispose());
   }
 
   void _openEdit(AnnotationDoc doc, Offset pos, double plotWidth) {
@@ -168,21 +177,19 @@ class _TierViewState extends State<TierView> {
         if (hit == null) return;
         edit = _LabelEdit(tier, hit.$1, true, pt.points[hit.$1].mark);
     }
-    // Commit when focus leaves the field (covers taps anywhere else).
+    // Commit when the focus leaves the field.
     final e = edit;
     e.focusNode.addListener(() {
       if (identical(_edit, e) && !e.focusNode.hasFocus) _commitEdit();
     });
     setState(() => _edit = e);
-    // autofocus alone is unreliable here (the field appears mid-gesture);
-    // request focus explicitly once it is in the tree.
+    // autofocus is not enough: the field appears during a gesture.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (identical(_edit, e) && mounted) e.focusNode.requestFocus();
     });
   }
 
-  /// Pixel rect of the label editor for the current viewport, or null when
-  /// the edited item no longer exists (undo while editing).
+  /// Null when the edited item is gone, as after an undo.
   Rect? _editRect(AnnotationDoc doc, _LabelEdit e, double plotWidth) {
     if (e.tier >= doc.tiers.length) return null;
     final top = e.tier * kTierHeight;
@@ -245,9 +252,7 @@ class _TierViewState extends State<TierView> {
               Positioned.fill(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  // Anchor drag-start details at the pointer-down
-                  // position: the boundary hit-test must see where the
-                  // press landed, not where the drag cleared the slop.
+                  // The hit test needs the place of the press.
                   dragStartBehavior: DragStartBehavior.down,
                   onTapUp: (d) {
                     _commitEdit();
@@ -302,6 +307,7 @@ class _TierViewState extends State<TierView> {
                   child: CustomPaint(
                     size: Size(constraints.maxWidth, height),
                     painter: _TierPainter(
+                      l10n: AppLocalizations.of(context)!,
                       doc: doc,
                       viewport: c.viewport,
                       selection: c.selection,
@@ -336,6 +342,8 @@ class _TierViewState extends State<TierView> {
                         autofocus: true,
                         style: theme.textTheme.bodySmall,
                         textAlign: TextAlign.center,
+                        // Scrolls the whole row into view.
+                        scrollPadding: const EdgeInsets.symmetric(vertical: 10),
                         decoration: const InputDecoration(
                           isDense: true,
                           contentPadding: EdgeInsets.symmetric(
@@ -360,6 +368,7 @@ class _TierViewState extends State<TierView> {
 
 class _TierPainter extends CustomPainter {
   _TierPainter({
+    required this.l10n,
     required this.doc,
     required this.viewport,
     required this.selection,
@@ -371,6 +380,7 @@ class _TierPainter extends CustomPainter {
     required this.labelStyle,
   });
 
+  final AppLocalizations l10n;
   final AnnotationDoc doc;
   final TimeViewport viewport;
   final TimeSelection? selection;
@@ -431,6 +441,19 @@ class _TierPainter extends CustomPainter {
       ..color = colors.primary
       ..strokeWidth = 2.5;
 
+    // Drawn first: a new boundary lies at the cursor.
+    final cursor = cursorTimeS;
+    if (cursor != null && viewport.contains(cursor)) {
+      final x = _x(cursor, plotWidth);
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, size.height),
+        Paint()
+          ..color = colors.error.withValues(alpha: 0.7)
+          ..strokeWidth = 1,
+      );
+    }
+
     for (var i = 0; i < doc.tiers.length; i++) {
       final rowTop = i * kTierHeight;
       final rowBottom = rowTop + kTierHeight;
@@ -453,8 +476,7 @@ class _TierPainter extends CustomPainter {
             if (iv.xmax < viewport.t0 || iv.xmin > viewport.t1) continue;
             final x0 = _x(iv.xmin, plotWidth).clamp(kFreqAxisWidth, size.width);
             final x1 = _x(iv.xmax, plotWidth).clamp(kFreqAxisWidth, size.width);
-            // Highlight the interval matching the current selection on the
-            // active tier (i.e. the tapped interval).
+            // The selected interval.
             final sel = selection;
             if (i == activeTier &&
                 sel != null &&
@@ -474,8 +496,7 @@ class _TierPainter extends CustomPainter {
               color: colors.onSurface,
             );
           }
-          // Interior boundaries; a dragged boundary paints at its preview
-          // position instead.
+          // Interior boundaries; a dragged one at its preview time.
           for (var j = 1; j < intervals.length; j++) {
             final dragged = _isDragged(i, j, false);
             final t = dragged ? drag!.timeS : intervals[j].xmin;
@@ -509,7 +530,6 @@ class _TierPainter extends CustomPainter {
           }
       }
 
-      // Tier name in the left gutter.
       final name = TextPainter(
         text: TextSpan(
           text: doc.tiers[i].name,
@@ -542,7 +562,7 @@ class _TierPainter extends CustomPainter {
       line,
     );
 
-    // Selection wash and cursor, for continuity with the panels above.
+    // Selection
     final sel = selection;
     if (sel != null && sel.t1 > viewport.t0 && sel.t0 < viewport.t1) {
       final x0 = _x(sel.t0, plotWidth).clamp(kFreqAxisWidth, size.width);
@@ -552,24 +572,10 @@ class _TierPainter extends CustomPainter {
         Paint()..color = colors.primary.withValues(alpha: 0.08),
       );
     }
-    final cursor = cursorTimeS;
-    if (cursor != null && viewport.contains(cursor)) {
-      final x = _x(cursor, plotWidth);
-      canvas.drawLine(
-        Offset(x, 0),
-        Offset(x, size.height),
-        Paint()
-          ..color = colors.error.withValues(alpha: 0.7)
-          ..strokeWidth = 1,
-      );
-    }
-
     _paintDragLabel(canvas, size, plotWidth);
   }
 
-  /// Floating time readout beside the dragged boundary/point: the pointer
-  /// occludes the mark, so precision needs a visible number. Flips to the
-  /// left side near the right edge.
+  /// Time beside the dragged mark; to its left near the right edge.
   void _paintDragLabel(Canvas canvas, Size size, double plotWidth) {
     final d = drag;
     if (d == null || !viewport.contains(d.timeS)) return;
@@ -577,7 +583,7 @@ class _TierPainter extends CustomPainter {
     final rowTop = (d.tier * kTierHeight).toDouble();
     final tp = TextPainter(
       text: TextSpan(
-        text: dragTimeLabel(d.timeS),
+        text: dragTimeLabel(d.timeS, l10n),
         style: labelStyle.copyWith(
           color: colors.onPrimary,
           fontFeatures: const [FontFeature.tabularFigures()],

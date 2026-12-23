@@ -49,4 +49,19 @@ void main() {
     expect(reloaded.recordingOptions.autoGain, isTrue);
     expect(reloaded.recordingOptions.noiseSuppress, isFalse);
   });
+
+  test('the length warning starts three minutes early', () {
+    final wav = File('../core/src/wav.rs').readAsStringSync();
+    expect(wav, contains('MAX_SAMPLES: usize = 100_000_000'));
+    expect(
+      lengthLimit(const Duration(minutes: 34, seconds: 46), 44100),
+      isNull,
+    );
+    expect(
+      lengthLimit(const Duration(minutes: 34, seconds: 48), 44100)!.inMinutes,
+      37,
+    );
+    expect(lengthLimit(const Duration(minutes: 90), 16000), isNull);
+    expect(lengthLimit(const Duration(minutes: 102), 16000)!.inMinutes, 104);
+  });
 }

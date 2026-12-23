@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:path/path.dart' as p;
 
-/// What [importWav] found out about one picked file.
+import '../audio/wav_repair.dart';
+
+/// Outcome of [importWav] for one file.
 enum WavImportStatus { imported, unsupportedFormat, unreadable }
 
 class WavImportOutcome {
@@ -14,7 +16,8 @@ class WavImportOutcome {
     this.sampleRate,
     this.channels,
     this.durationMs,
-    this.detail,
+    this.declaredS,
+    this.error,
   });
 
   final WavImportStatus status;
@@ -24,14 +27,14 @@ class WavImportOutcome {
   final int? channels;
   final int? durationMs;
 
-  /// Raw parser error for failed imports; the reader's messages are
-  /// user-appropriate (e.g. the too-long guard says how to fix it).
-  final String? detail;
+  /// Duration in the header of an incomplete file, in seconds.
+  final double? declaredS;
+
+  /// Why the file could not be imported.
+  final Object? error;
 }
 
-/// Probe result the caller's WAV reader must supply (mirrors the Rust
-/// bridge's WavInfo without importing bridge types here, so this file is
-/// unit-testable without the native library).
+/// Same fields as the bridge's WavInfo; tests run without the native library.
 class WavProbe {
   const WavProbe({
     required this.sampleRate,
@@ -44,19 +47,28 @@ class WavProbe {
   final double durationS;
 }
 
-/// `name.wav`, `name (2).wav`, `name (3).wav`, ... first one that does not
-/// exist in [dir].
+/// First of `name.wav`, `name (2).wav`, ... with neither a file nor a sidecar
+/// in [dir].
 String pickUniqueDestination(Directory dir, String stem) {
+  bool taken(String wav) => const [
+    '.wav',
+    '.TextGrid',
+    '.textgrid',
+    '.pitchedits.csv',
+  ].any((ext) => File(p.setExtension(wav, ext)).existsSync());
   var candidate = p.join(dir.path, '$stem.wav');
   var n = 2;
-  while (File(candidate).existsSync()) {
+  while (taken(candidate)) {
     candidate = p.join(dir.path, '$stem (${n++}).wav');
   }
   return candidate;
 }
 
-/// True when [rawError] from the WAV parser means "real file, unsupported
-/// encoding" (8-bit/compressed) rather than "not a WAV at all".
+/// Ends the name of a copy until it is complete.
+const partialImportSuffix = '.wav.part';
+
+/// Whether [rawError] means a WAV in an unsupported encoding, such as 8-bit or
+/// compressed.
 bool isUnsupportedEncodingError(String rawError) {
   final s = rawError.toLowerCase();
   return s.contains('format tag') ||
@@ -65,14 +77,9 @@ bool isUnsupportedEncodingError(String rawError) {
       s.contains('unsupportedbitdepth');
 }
 
-/// Copies [file] into [recordingsDir] under a unique name derived from
-/// [sanitizedStem], validates it with [probe], and reports the outcome.
-/// On validation failure the copy is deleted; nothing is registered here —
-/// the caller owns the database insert (it has the DB and the l10n).
-///
-/// The copy goes through XFile.saveTo, which streams the picked file's
-/// bytes: on Android the picker returns SAF content URIs whose `path` is
-/// not a filesystem path, so File(file.path) must never be touched.
+/// Copies [file] into [recordingsDir] under a unique name and checks it with
+/// [probe]; a file that fails is deleted. The caller adds the database entry.
+/// Android returns content URIs, which only XFile.saveTo can read.
 Future<WavImportOutcome> importWav(
   XFile file, {
   required Directory recordingsDir,
@@ -84,16 +91,19 @@ Future<WavImportOutcome> importWav(
     recordingsDir,
     sanitizedStem.isEmpty ? 'imported' : sanitizedStem,
   );
+  final partial = '${p.withoutExtension(dest)}$partialImportSuffix';
   try {
-    await file.saveTo(dest);
-  } catch (_) {
+    await file.saveTo(partial);
+  } catch (e) {
     try {
-      await File(dest).delete();
+      await File(partial).delete();
     } catch (_) {}
-    return const WavImportOutcome(WavImportStatus.unreadable);
+    return WavImportOutcome(WavImportStatus.unreadable, error: e);
   }
   try {
-    final info = await probe(dest);
+    final declaredS = await repairTruncatedWav(partial);
+    final info = await probe(partial);
+    await File(partial).rename(dest);
     return WavImportOutcome(
       WavImportStatus.imported,
       name: p.basenameWithoutExtension(dest),
@@ -101,16 +111,17 @@ Future<WavImportOutcome> importWav(
       sampleRate: info.sampleRate,
       channels: info.channels,
       durationMs: (info.durationS * 1000).round(),
+      declaredS: declaredS,
     );
   } catch (e) {
     try {
-      await File(dest).delete();
+      await File(partial).delete();
     } catch (_) {}
     return WavImportOutcome(
       isUnsupportedEncodingError('$e')
           ? WavImportStatus.unsupportedFormat
           : WavImportStatus.unreadable,
-      detail: '$e',
+      error: e,
     );
   }
 }

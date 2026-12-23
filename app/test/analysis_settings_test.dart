@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openphon/src/analysis/analysis_settings.dart';
 
@@ -13,6 +15,7 @@ void main() {
       pitchCeilingHz: 500,
       maxFormants: 4,
       formantCeilingHz: 5000,
+      formantBandwidthFilter: true,
       intensityMinPitchHz: 80,
       trackTimeStepS: 0.005,
     );
@@ -20,7 +23,25 @@ void main() {
     expect(back, s);
     expect(back.spectrogramDiffers(s), isFalse);
     expect(back.maxFormants, 4);
+    expect(back.formantBandwidthFilter, isTrue);
     expect(back.dynamicRangeDb, 60);
+  });
+
+  test('the bandwidth filter is off in older settings', () {
+    final old = const AnalysisSettings(
+      pitchFloorHz: 120,
+      formantBandwidthFilter: true,
+    ).toMap()..remove('formantBandwidthFilter');
+    final s = AnalysisSettings.fromJson(jsonEncode(old), strict: true);
+    expect(s, const AnalysisSettings(pitchFloorHz: 120));
+    expect(s.formantBandwidthFilter, isFalse);
+    expect(s.formantMaxBandwidthHz, isNull);
+    expect(
+      const AnalysisSettings(
+        formantBandwidthFilter: true,
+      ).formantMaxBandwidthHz,
+      400,
+    );
   });
 
   test('missing and unknown fields fall back to defaults', () {
@@ -40,6 +61,8 @@ void main() {
       '{"pitchFloorHz": 500, "pitchCeilingHz": 100}',
       '{"trackTimeStepS": 0}',
       '{"pitchFloorHz": "100"}',
+      '{"formantBandwidthFilter": 1}',
+      '{"formantBandwidthFilter": null}',
     ]) {
       expect(
         () => AnalysisSettings.fromJson(json, strict: true),
@@ -64,7 +87,12 @@ void main() {
     final formants = base.copyWith(formantCeilingHz: 5000);
     expect(formants.formantsDiffer(base), isTrue);
     expect(formants.intensityDiffers(base), isFalse);
-    // trackTimeStepS affects all three track families.
+    final filter = base.copyWith(formantBandwidthFilter: true);
+    expect(filter == base, isFalse);
+    expect(filter.formantsDiffer(base), isTrue);
+    expect(filter.pitchDiffers(base), isFalse);
+    expect(filter.intensityDiffers(base), isFalse);
+    expect(filter.spectrogramDiffers(base), isFalse);
     final step = base.copyWith(trackTimeStepS: 0.02);
     expect(step.pitchDiffers(base), isTrue);
     expect(step.formantsDiffer(base), isTrue);
