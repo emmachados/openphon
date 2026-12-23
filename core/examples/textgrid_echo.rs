@@ -1,9 +1,6 @@
-//! Validation helper: parse a TextGrid and rewrite it.
+//! Parses a TextGrid and writes it again; exits non-zero on failure.
 //!
 //! Usage: textgrid_echo <in.TextGrid> <out.TextGrid>
-//! Exits non-zero on parse failure; used by validation/textgrid_roundtrip.py
-//! to prove that Praat-authored files survive a parse+write cycle and that
-//! Praat can read what we write.
 
 use openphon_core::textgrid;
 

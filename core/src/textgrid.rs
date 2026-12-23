@@ -1,15 +1,9 @@
-//! Praat TextGrid reading and writing.
+//! Praat TextGrid reading and writing. Clean-room implementation from the
+//! file-format description in the Praat manual.
 //!
-//! Clean-room implementation from the published file-format description
-//! in the Praat manual. Both text forms are read (long `ooTextFile` with
-//! decorated `key = value` lines, and the short form with bare values);
-//! the writer emits the long form. Supported encodings on input: UTF-8
-//! with or without BOM, UTF-16 LE and BE (Praat's default for non-ASCII
-//! content). Output is UTF-8 with BOM, which desktop Praat reads.
-//!
-//! Both forms carry the same value sequence; only the decoration
-//! differs. The parser abstracts that behind [`ValueSource`], with one
-//! implementation per form.
+//! Reads the long and the short text form, in UTF-8 or UTF-16 of either byte
+//! order, and writes the long form in UTF-8 with BOM. Both forms hold the same
+//! sequence of values, read through `ValueSource`.
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextGrid {
@@ -81,9 +75,6 @@ fn err<T>(message: impl Into<String>) -> Result<T, ParseError> {
     })
 }
 
-// ---------------------------------------------------------------------------
-// Decoding
-
 /// Decode raw file bytes according to the BOM (UTF-16 LE/BE, UTF-8).
 pub fn decode(bytes: &[u8]) -> Result<String, ParseError> {
     if bytes.starts_with(&[0xFF, 0xFE]) {
@@ -107,14 +98,10 @@ pub fn decode(bytes: &[u8]) -> Result<String, ParseError> {
     let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     match std::str::from_utf8(body) {
         Ok(s) => Ok(s.to_string()),
-        // Legacy files may be in a single-byte encoding; map bytes 1:1
-        // (ISO-8859-1) rather than failing outright.
+        // Legacy single-byte files: map bytes 1:1 (ISO-8859-1).
         Err(_) => Ok(body.iter().map(|&b| b as char).collect()),
     }
 }
-
-// ---------------------------------------------------------------------------
-// Value sources
 
 /// The ordered scalar values of a TextGrid, independent of decoration.
 trait ValueSource {
@@ -124,7 +111,7 @@ trait ValueSource {
     fn next_flag(&mut self) -> Result<bool, ParseError>;
 }
 
-/// Splits into lines once; both readers walk this.
+/// The lines of the file and a position in them.
 struct Lines {
     lines: Vec<String>,
     pos: usize,
@@ -160,9 +147,8 @@ impl Lines {
     }
 }
 
-/// Reads a Praat quoted string whose opening quote is at the start of
-/// `segment` (after trimming); consumes further raw lines when the string
-/// contains newlines. `""` inside is an escaped quote.
+/// Reads the quoted string at the start of `segment`, across lines if it
+/// contains newlines. `""` is an escaped quote.
 fn read_quoted(segment: &str, lines: &mut Lines) -> Result<String, ParseError> {
     let seg = segment.trim_start();
     let mut chars: Vec<char> = seg.chars().collect();
@@ -198,8 +184,7 @@ fn read_quoted(segment: &str, lines: &mut Lines) -> Result<String, ParseError> {
     }
 }
 
-/// Long form: values live after `=` on decorated lines; index lines like
-/// `item [1]:` and header lines like `intervals [1]:` carry no `=` and are
+/// Long form: values follow `=`. Lines such as `item [1]:` have none and are
 /// skipped.
 struct LongSource {
     lines: Lines,
@@ -209,8 +194,8 @@ impl LongSource {
     fn value_line(&mut self) -> Result<String, ParseError> {
         while let Some(l) = self.lines.next_nonempty() {
             if let Some(eq) = l.find('=') {
-                // Only trim the start: a trailing space may be string
-                // content when a quoted label continues on the next line.
+                // Trim the start only: a trailing space may belong to a label
+                // that continues on the next line.
                 return Ok(l[eq + 1..].trim_start().to_string());
             }
             // `item [n]:` / `intervals [n]:` / `points [n]:` decoration.
@@ -281,9 +266,6 @@ impl ValueSource for ShortSource {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Parsing
 
 pub fn parse(bytes: &[u8]) -> Result<TextGrid, ParseError> {
     let text = decode(bytes)?;
@@ -380,9 +362,6 @@ pub fn parse_file(path: &str) -> Result<TextGrid, String> {
     parse(&bytes).map_err(|e| format!("{path}: {e}"))
 }
 
-// ---------------------------------------------------------------------------
-// Writing
-
 fn quote(s: &str) -> String {
     format!("\"{}\"", s.replace('"', "\"\""))
 }
@@ -447,8 +426,6 @@ pub fn write_bytes(grid: &TextGrid) -> Vec<u8> {
 pub fn write_file(path: &str, grid: &TextGrid) -> Result<(), String> {
     std::fs::write(path, write_bytes(grid)).map_err(|e| format!("{path}: {e}"))
 }
-
-// ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {

@@ -1,8 +1,7 @@
 //! Display-resolution waveform envelope.
 
-/// Min/max per bucket over the time range [t0_s, t1_s], for drawing a
-/// waveform at `n_buckets` horizontal pixels. Buckets that fall outside
-/// the signal (or contain no samples) yield (0.0, 0.0).
+/// Min/max per bucket over [t0_s, t1_s], for drawing a waveform `n_buckets`
+/// pixels wide. Buckets without samples yield (0.0, 0.0).
 pub fn min_max_envelope(
     samples: &[f64],
     sample_rate: u32,
@@ -66,7 +65,6 @@ mod tests {
     #[test]
     fn out_of_range_buckets_are_zero() {
         let s = vec![0.5f64; 100];
-        // Range extends beyond the 1 s signal (sr 100).
         let (mins, maxs) = min_max_envelope(&s, 100, 0.5, 2.5, 4);
         assert!((maxs[0] - 0.5).abs() < 1e-6); // 0.5..1.0 s inside
         assert_eq!(maxs[2], 0.0); // 1.5..2.0 s outside

@@ -1,14 +1,11 @@
-//! Recording-quality indicators: clipping and a signal-to-noise estimate.
+//! Recording-quality indicators: clipping and an estimate of the
+//! signal-to-noise ratio. No analysis uses them.
 //!
-//! These are field-work aids, not measurements: the SNR figure is a
-//! percentile ratio of short-term levels (loud frames vs. quiet frames),
-//! which approximates speech-over-floor only when the recording contains
-//! both speech and pauses. It is reported as an estimate and never enters
-//! any analysis.
+//! The ratio compares loud with quiet frames. There is no estimate where the
+//! quiet frames are voice, as in a sustained vowel.
 
-/// One 16-bit step below full scale: samples at or beyond this magnitude
-/// are counted as clipped (converters and DSP chains rarely produce the
-/// exact rail, so the last step is the practical clip level).
+/// One 16-bit step below full scale. Samples at or beyond it count as clipped:
+/// converters rarely reach the exact rail.
 const CLIP_LEVEL: f64 = 32766.0 / 32768.0;
 
 /// Frame length for the level distribution (10 ms hop, no overlap).
@@ -17,9 +14,19 @@ const FRAME_S: f64 = 0.01;
 /// Display floor for the peak level of an all-zero file.
 const PEAK_FLOOR_DBFS: f64 = -120.0;
 
-/// Cap for the SNR estimate: beyond this the "noise" percentile is
-/// digital silence and the ratio is meaningless precision.
+/// Highest ratio reported; beyond it the quiet frames are digital silence.
 const SNR_CAP_DB: f64 = 96.0;
+
+/// Periods looked for in the quiet frames, in seconds: F0 from 60 to 500 Hz.
+/// A higher voice repeats at a multiple of its period within that range.
+const MIN_PERIOD_S: f64 = 1.0 / 500.0;
+const MAX_PERIOD_S: f64 = 1.0 / 60.0;
+
+/// Sample rate, approximately, at which those periods are looked for.
+const PERIOD_RATE_HZ: f64 = 16000.0;
+
+/// Quiet frames examined at most, spread over all of them.
+const MAX_QUIET_FRAMES: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct QualityReport {
@@ -27,9 +34,9 @@ pub struct QualityReport {
     pub peak_dbfs: f64,
     /// Percentage of samples at or above the clip level.
     pub clipped_pct: f64,
-    /// Estimated signal-to-noise ratio in dB: the ratio of the 90th to
-    /// the 10th percentile of 10 ms RMS levels. `None` when the file is
-    /// too short to frame or is entirely silent.
+    /// Estimated signal-to-noise ratio in dB: the 90th over the 10th
+    /// percentile of 10 ms RMS levels. `None` when the file is too short or
+    /// silent, or when its quiet frames hold more voice than noise.
     pub est_snr_db: Option<f64>,
 }
 
@@ -56,24 +63,74 @@ pub fn assess(samples: &[f64], sample_rate: u32) -> QualityReport {
 
 fn estimate_snr(samples: &[f64], sample_rate: u32) -> Option<f64> {
     let frame = ((sample_rate as f64 * FRAME_S) as usize).max(1);
-    let mut rms: Vec<f64> = samples
+    let mut frames: Vec<(f64, usize)> = samples
         .chunks_exact(frame)
-        .map(|c| (c.iter().map(|s| s * s).sum::<f64>() / c.len() as f64).sqrt())
+        .enumerate()
+        .map(|(i, c)| {
+            let power = c.iter().map(|s| s * s).sum::<f64>() / c.len() as f64;
+            (power.sqrt(), i * frame + frame / 2)
+        })
         .collect();
-    // Need enough frames for the percentiles to mean anything.
-    if rms.len() < 10 {
+    // Too few frames for percentiles.
+    let n = frames.len();
+    if n < 10 {
         return None;
     }
-    rms.sort_by(|a, b| a.total_cmp(b));
-    let p10 = rms[rms.len() / 10];
-    let p90 = rms[rms.len() * 9 / 10];
+    frames.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let p10 = frames[n / 10].0;
+    let p90 = frames[n * 9 / 10].0;
     if p90 <= 0.0 {
         return None; // all silence
     }
     if p10 <= 0.0 {
         return Some(SNR_CAP_DB); // quietest frames are digital silence
     }
+    // The frames that set the 10th percentile: the 5th to the 15th.
+    let quiet = &frames[n / 20..(3 * n).div_ceil(20)];
+    let mut voice: Vec<f64> = quiet
+        .iter()
+        .step_by(quiet.len().div_ceil(MAX_QUIET_FRAMES))
+        .map(|&(_, centre)| periodic_share(samples, sample_rate, centre))
+        .collect();
+    voice.sort_by(f64::total_cmp);
+    if voice[voice.len() / 2] > 0.5 {
+        return None;
+    }
     Some((20.0 * (p90 / p10).log10()).min(SNR_CAP_DB))
+}
+
+/// Share of the energy around sample `centre` that repeats after one period of
+/// a voice: the highest normalized cross-correlation between two stretches of
+/// the longest period. The first difference attenuates mains hum and rumble.
+fn periodic_share(samples: &[f64], sample_rate: u32, centre: usize) -> f64 {
+    let step = ((sample_rate as f64 / PERIOD_RATE_HZ).round() as usize).max(1);
+    let rate = sample_rate as f64 / step as f64;
+    let longest = (rate * MAX_PERIOD_S).ceil() as usize;
+    let shortest = ((rate * MIN_PERIOD_S) as usize).max(1);
+    let span = (2 * longest + 1) * step;
+    if samples.len() < span {
+        return 0.0;
+    }
+    let start = centre.saturating_sub(span / 2).min(samples.len() - span);
+    let means: Vec<f64> = samples[start..start + span]
+        .chunks_exact(step)
+        .map(|c| c.iter().sum::<f64>() / step as f64)
+        .collect();
+    let x: Vec<f64> = means.windows(2).map(|w| w[1] - w[0]).collect();
+    let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(p, q)| p * q).sum::<f64>();
+    let first = &x[..longest];
+    let energy = dot(first, first);
+    (shortest..=longest)
+        .map(|lag| {
+            let second = &x[lag..lag + longest];
+            let both = (energy * dot(second, second)).sqrt();
+            if both > 0.0 {
+                dot(first, second) / both
+            } else {
+                0.0
+            }
+        })
+        .fold(0.0, f64::max)
 }
 
 #[cfg(test)]
@@ -88,7 +145,7 @@ mod tests {
             .collect()
     }
 
-    /// Deterministic uniform noise in [-amp, amp] (LCG; no rand dep).
+    /// Uniform noise in [-amp, amp].
     fn noise(amp: f64, n: usize) -> Vec<f64> {
         let mut state = 0x2545F491_4F6CDD1Du64;
         (0..n)
@@ -113,16 +170,13 @@ mod tests {
             .map(|v| v.clamp(-CLIP_LEVEL, CLIP_LEVEL))
             .collect();
         let r = assess(&s, SR);
-        // A sine driven 1.4x past full scale spends a large fraction of
-        // each cycle on the rails.
         assert!(r.clipped_pct > 20.0, "{}", r.clipped_pct);
         assert!(r.peak_dbfs > -0.01);
     }
 
     #[test]
     fn snr_estimate_tracks_known_speech_over_floor_ratio() {
-        // 2 s: continuous floor noise, with a 0.8 s "speech" burst in the
-        // middle. True level ratio: 20*log10(sine_rms / noise_rms).
+        // 2 s of floor noise with a 0.8 s burst in the middle.
         let n = 2 * SR as usize;
         let mut s = noise(0.01, n);
         let burst = sine(180.0, 0.5, 0.8);

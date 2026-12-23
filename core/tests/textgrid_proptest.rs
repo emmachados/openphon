@@ -1,14 +1,12 @@
-//! Property-based round-trip tests for TextGrid I/O: any structurally
-//! valid grid must survive write -> parse exactly.
+//! Round trips of TextGrid I/O: a valid grid survives write -> parse exactly.
 
 use openphon_core::textgrid::{
     Interval, IntervalTier, Point, PointTier, TextGrid, Tier, parse, write_bytes,
 };
 use proptest::prelude::*;
 
-/// Labels: printable unicode plus quotes and embedded newlines, but no
-/// carriage returns (line endings are normalized on read, so a literal
-/// `\r` inside a label is out of contract).
+/// Printable unicode, quotes and newlines, without carriage returns, which
+/// reading normalizes.
 fn label() -> impl Strategy<Value = String> {
     proptest::string::string_regex("[a-zA-Zñáéíóü0-9 \"'*!\\[\\]=<>:\\n-]{0,24}").unwrap()
 }

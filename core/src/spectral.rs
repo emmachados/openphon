@@ -1,10 +1,5 @@
-//! Spectral moments of a stretch of samples: centre of gravity, standard
-//! deviation, skewness, and kurtosis of the power spectrum. The staple
-//! measures of fricative/sibilant acoustics.
-//!
-//! Definitions (standard, matching Praat's Spectrum queries at their
-//! default power weighting p = 2): with `w_k = |X_k|^2` over the
-//! positive-frequency bins at `f_k`,
+//! Spectral moments of a stretch of samples, as in Praat's Spectrum queries at
+//! power 2. With `w_k = |X_k|^2` over the positive-frequency bins at `f_k`:
 //!
 //!   cog  = Σ w f / Σ w
 //!   m_i  = Σ w (f - cog)^i / Σ w
@@ -12,11 +7,8 @@
 //!   skew = m_3 / m_2^(3/2)
 //!   kurt = m_4 / m_2^2 - 3        (excess kurtosis)
 //!
-//! The FFT length is the next power of two (zero-padded); the bin width
-//! cancels out of every normalized moment, so the padding scheme does
-//! not need to mirror any other tool's. No window, no pre-emphasis: the
-//! recipe measures the slice it is given (callers pick the slice, e.g.
-//! the middle 50% of a labeled interval).
+//! The samples are zero-padded to the next power of two, without window or
+//! pre-emphasis.
 
 use rustfft::num_complex::Complex;
 use rustfft::FftPlanner;
@@ -30,9 +22,11 @@ pub struct SpectralMoments {
     pub kurtosis: f64,
 }
 
-/// Moments of the power spectrum of `samples`. `None` for slices too
-/// short to carry a spectrum (< 8 samples) or with (near-)zero energy.
+/// Moments of the power spectrum of `samples`. `None` for fewer than 8 samples
+/// or (near-)zero energy.
 pub fn moments(samples: &[f64], sample_rate: u32) -> Option<SpectralMoments> {
+    let finite = crate::finite_samples(samples);
+    let samples = &finite[..];
     if samples.len() < 8 {
         return None;
     }
@@ -46,8 +40,7 @@ pub fn moments(samples: &[f64], sample_rate: u32) -> Option<SpectralMoments> {
     FftPlanner::new().plan_fft_forward(fft_n).process(&mut buf);
 
     let df = sample_rate as f64 / fft_n as f64;
-    // Positive-frequency half; DC and Nyquist carry no direction and are
-    // included with their natural (single) weight.
+    // Positive-frequency half, with DC and Nyquist at single weight.
     let n_bins = fft_n / 2 + 1;
     let mut total = 0.0;
     let mut sum_f = 0.0;
@@ -95,15 +88,13 @@ mod tests {
     fn single_tone_centers_on_its_frequency() {
         let m = moments(&sine(3000.0, 8192), SR).unwrap();
         assert!((m.cog_hz - 3000.0).abs() < 15.0, "cog {}", m.cog_hz);
-        // An off-bin tone leaks (no window by design), but the SD stays
-        // small relative to the band.
+        // An off-bin tone leaks without a window.
         assert!(m.sd_hz < 200.0, "sd {}", m.sd_hz);
     }
 
     #[test]
     fn two_equal_tones_give_analytic_moments() {
-        // Frequencies on exact FFT bins (8192 @ 44100: df ≈ 5.383 Hz) so
-        // leakage is negligible: bins 372 and 744.
+        // Exact FFT bins 372 and 744: no leakage.
         let n = 8192;
         let df = SR as f64 / n as f64;
         let (f1, f2) = (372.0 * df, 744.0 * df);
@@ -115,8 +106,8 @@ mod tests {
             })
             .collect();
         let m = moments(&s, SR).unwrap();
-        // Two equal point masses at f1, f2: cog is the midpoint, sd is
-        // half the gap, skewness 0, excess kurtosis −2.
+        // Two equal point masses: cog midway, sd half the gap, skewness 0,
+        // excess kurtosis −2.
         assert!((m.cog_hz - (f1 + f2) / 2.0).abs() < 2.0, "cog {}", m.cog_hz);
         assert!((m.sd_hz - (f2 - f1) / 2.0).abs() < 5.0, "sd {}", m.sd_hz);
         assert!(m.skewness.abs() < 0.05, "skew {}", m.skewness);

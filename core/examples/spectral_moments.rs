@@ -1,5 +1,5 @@
-//! Prints `metric,value` spectral moments (CoG, SD, skewness, excess
-//! kurtosis) for a WAV file. Driven by validation/spectral_check.py.
+//! Prints the spectral moments of a WAV file as `metric,value`, for
+//! validation/spectral_check.py.
 
 use openphon_core::{spectral, wav};
 

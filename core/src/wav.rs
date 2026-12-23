@@ -1,11 +1,8 @@
-//! WAV (RIFF) reader: 16/24/32-bit integer PCM and 32-bit IEEE float,
-//! plain or WAVE_FORMAT_EXTENSIBLE, arbitrary sample rate.
+//! WAV (RIFF) reader: 16/24/32-bit integer PCM and 32-bit IEEE float, plain or
+//! WAVE_FORMAT_EXTENSIBLE, at any sample rate.
 //!
-//! Tolerates real-world files: unknown chunks are skipped, odd chunk sizes
-//! are padded per RIFF, a truncated final chunk is clamped, and the header
-//! duplicated inside the data payload by `record_windows` (a few junk bytes,
-//! then a second `fmt ` + `data` header before the samples) is detected and
-//! stripped.
+//! Unknown chunks are skipped and a truncated final chunk is clamped. A second
+//! header inside the data payload, as `record_windows` writes it, is stripped.
 
 #[derive(Debug)]
 pub struct WavData {
@@ -15,11 +12,8 @@ pub struct WavData {
     pub samples: Vec<f64>,
 }
 
-/// Longest file the in-memory model accepts, in mono samples after
-/// mixdown. Samples are held as f64 (8 bytes each), so this cap is
-/// 800 MB of samples — about 35 minutes at 48 kHz — chosen to leave
-/// headroom for the spectrogram and tracks on phones. Longer field
-/// recordings must be trimmed first; streaming analysis is future work.
+/// Longest recording accepted, in mono samples: 800 MB as f64, about 35
+/// minutes at 48 kHz.
 pub const MAX_SAMPLES: usize = 100_000_000;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -30,6 +24,9 @@ pub enum WavError {
     UnsupportedFormat(u16),
     UnsupportedBitDepth(u16),
     ZeroChannels,
+    ZeroSampleRate,
+    /// A 32-bit float sample that is NaN or infinite, at this frame index.
+    NonFiniteSample { frame: usize },
     /// File longer than the in-memory model supports.
     TooLong { minutes: u32, limit_minutes: u32 },
 }
@@ -47,6 +44,10 @@ impl std::fmt::Display for WavError {
                 write!(f, "unsupported bit depth {bits} (16/24/32 PCM or 32 float)")
             }
             WavError::ZeroChannels => write!(f, "fmt chunk declares zero channels"),
+            WavError::ZeroSampleRate => write!(f, "fmt chunk declares a sample rate of 0 Hz"),
+            WavError::NonFiniteSample { frame } => {
+                write!(f, "float sample at frame {frame} is NaN or infinite")
+            }
             WavError::TooLong {
                 minutes,
                 limit_minutes,
@@ -81,9 +82,8 @@ fn parse_fmt(payload: &[u8]) -> Option<Fmt> {
         return None;
     }
     let mut format_tag = u16le(payload, 0);
-    // WAVE_FORMAT_EXTENSIBLE: the effective format is the first two bytes
-    // of the SubFormat GUID at offset 24. Field recorders routinely write
-    // 24-bit and 32-bit-float files this way.
+    // WAVE_FORMAT_EXTENSIBLE: the effective format is in the first two bytes
+    // of the SubFormat GUID, at offset 24.
     if format_tag == 0xFFFE && payload.len() >= 26 {
         format_tag = u16le(payload, 24);
     }
@@ -95,8 +95,7 @@ fn parse_fmt(payload: &[u8]) -> Option<Fmt> {
     })
 }
 
-/// The [MAX_SAMPLES] guard as a pure function, so it can be tested
-/// without allocating a hundred-megabyte buffer.
+/// The [`MAX_SAMPLES`] check, testable without a large buffer.
 fn too_long(n_frames: usize, sample_rate: u32) -> Option<WavError> {
     if n_frames <= MAX_SAMPLES {
         return None;
@@ -131,16 +130,14 @@ fn scan_chunks(bytes: &[u8]) -> (Option<Fmt>, Option<&[u8]>) {
     (fmt, data)
 }
 
-/// Detect a header block duplicated at the start of the data payload
-/// (record_windows writes a few junk bytes followed by a second
-/// `fmt ` + `data` header). Returns the payload with it stripped.
+/// Strips a header repeated at the start of the data payload: `record_windows`
+/// writes a few junk bytes, then a second `fmt ` and `data` header.
 fn strip_embedded_header(payload: &[u8]) -> &[u8] {
     let search = payload.len().min(8);
     let Some(k) = (0..search).find(|&k| payload[k..].starts_with(b"fmt ")) else {
         return payload;
     };
-    // Parse the nested chunk stream; require it to yield a data chunk,
-    // otherwise assume the bytes were coincidental sample data.
+    // Without a data chunk, the match was sample data.
     let (fmt, data) = scan_chunks(&payload[k..]);
     match (fmt, data) {
         (Some(_), Some(inner)) => inner,
@@ -159,9 +156,7 @@ impl WavData {
         if fmt.format_tag != 1 && fmt.format_tag != 3 {
             return Err(WavError::UnsupportedFormat(fmt.format_tag));
         }
-        // Decoder per (format, depth); 32-bit float values are kept as-is
-        // (they can legitimately exceed [-1, 1]; the analyses are amplitude
-        // scale invariant and the quality report clamps its own dBFS math).
+        // Float values can exceed [-1, 1] and are kept.
         let decode: fn(&[u8], usize) -> f64 = match (fmt.format_tag, fmt.bits_per_sample) {
             (1, 16) => |d, at| i16::from_le_bytes([d[at], d[at + 1]]) as f64 / 32768.0,
             (1, 24) => |d, at| {
@@ -181,6 +176,9 @@ impl WavData {
         if fmt.channels == 0 {
             return Err(WavError::ZeroChannels);
         }
+        if fmt.sample_rate == 0 {
+            return Err(WavError::ZeroSampleRate);
+        }
         let data = strip_embedded_header(data);
 
         let ch = fmt.channels as usize;
@@ -190,11 +188,16 @@ impl WavData {
         if let Some(e) = too_long(n_frames, fmt.sample_rate) {
             return Err(e);
         }
+        let float = fmt.format_tag == 3;
         let mut samples = Vec::with_capacity(n_frames);
         for i in 0..n_frames {
             let mut acc = 0.0f64;
             for c in 0..ch {
-                acc += decode(data, i * frame_bytes + bytes_per_sample * c);
+                let v = decode(data, i * frame_bytes + bytes_per_sample * c);
+                if float && !v.is_finite() {
+                    return Err(WavError::NonFiniteSample { frame: i });
+                }
+                acc += v;
             }
             samples.push(acc / ch as f64);
         }
@@ -215,9 +218,9 @@ impl WavData {
     }
 }
 
-/// Write mono samples as a canonical 16-bit PCM WAV. Values are clamped
-/// to [-1, 1] and rounded; used for extracting stretches of an already
-/// 16-bit-domain recording, so no dither is applied.
+/// Write mono samples as a 16-bit PCM WAV, scaled by the reader's 32768,
+/// rounded and clamped. Samples read from a 16-bit file are written back bit
+/// for bit.
 pub fn write_wav_16(path: &str, samples: &[f64], sample_rate: u32) -> Result<(), String> {
     let data_len = (samples.len() * 2) as u32;
     let mut b = Vec::with_capacity(44 + samples.len() * 2);
@@ -235,7 +238,7 @@ pub fn write_wav_16(path: &str, samples: &[f64], sample_rate: u32) -> Result<(),
     b.extend_from_slice(b"data");
     b.extend_from_slice(&data_len.to_le_bytes());
     for &s in samples {
-        let v = (s.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+        let v = (s.clamp(-1.0, 1.0) * 32768.0).round().min(32767.0) as i16;
         b.extend_from_slice(&v.to_le_bytes());
     }
     std::fs::write(path, b).map_err(|e| format!("{path}: {e}"))
@@ -337,8 +340,7 @@ mod tests {
 
     #[test]
     fn strips_record_windows_embedded_header() {
-        // Real layout observed from record_windows 1.0.7: the outer data
-        // payload starts with 2 junk bytes, then fmt + data headers again.
+        // As `record_windows` 1.0.7 writes it: 2 junk bytes, then the headers.
         let inner = wav_bytes(44100, 1, &[1000, 2000, 3000]);
         let embedded = &inner[12..]; // fmt..data+samples, no RIFF prefix
         let mut payload = vec![0u8, 0u8];
@@ -424,14 +426,13 @@ mod tests {
         let w = WavData::parse(&wav_bytes_raw(&fmt_payload(3, 1, 48000, 32), &data)).unwrap();
         assert!((w.samples[1] - 0.5).abs() < 1e-7);
         assert!((w.samples[2] + 0.25).abs() < 1e-7);
-        // Float files may exceed full scale; values pass through unclamped.
+        // Float values above full scale are not clamped.
         assert!((w.samples[3] - 1.5).abs() < 1e-7);
     }
 
     #[test]
     fn parses_extensible_24bit_stereo() {
-        // WAVE_FORMAT_EXTENSIBLE: tag 0xFFFE, effective tag in the
-        // SubFormat GUID's first two bytes at offset 24.
+        // Effective tag in the SubFormat GUID, at offset 24.
         let mut p = fmt_payload(0xFFFE, 2, 48000, 24);
         p.extend_from_slice(&22u16.to_le_bytes()); // cbSize
         p.extend_from_slice(&24u16.to_le_bytes()); // valid bits

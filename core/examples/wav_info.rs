@@ -1,4 +1,4 @@
-//! Debug utility: print parse results and analysis summaries for a WAV file.
+//! Prints parse results and analysis summaries of a WAV file.
 //!
 //! Usage: cargo run --release --example wav_info -- <file.wav>
 

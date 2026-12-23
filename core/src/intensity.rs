@@ -1,9 +1,6 @@
-//! RMS intensity contour in dB SPL.
-//!
-//! Samples are treated as sound pressure in Pascals with the standard
-//! reference 2e-5 Pa (Praat's convention), so a full-scale sine reads
-//! ~91 dB. Window length is tied to the lowest pitch to be smoothed over,
-//! as in Praat's published description (effective duration 3.2 / min_pitch).
+//! RMS intensity contour in dB SPL re 2e-5 Pa. Samples are sound pressure in
+//! Pascals, as in Praat, and a full-scale sine reads 91 dB. The window lasts
+//! 3.2 / min_pitch, as Praat's manual describes.
 
 pub const DB_FLOOR: f64 = -300.0;
 
@@ -33,12 +30,14 @@ pub struct IntensityTrack {
 }
 
 pub fn compute(samples: &[f64], sample_rate: u32, params: &IntensityParams) -> IntensityTrack {
+    let finite = crate::finite_samples(samples);
+    let samples = &finite[..];
     let sr = sample_rate as f64;
     let win_s = 3.2 / params.min_pitch_hz;
     let win_n = ((win_s * sr).round() as usize).max(2).min(samples.len());
     let hop = ((params.time_step_s * sr).round() as usize).max(1);
 
-    // Hann weighting; normalized so a constant signal keeps its mean square.
+    // Hann, normalized: a constant signal keeps its mean square.
     let weights: Vec<f64> = (0..win_n)
         .map(|i| {
             let x = i as f64 / (win_n - 1) as f64;
