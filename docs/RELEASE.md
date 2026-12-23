@@ -15,7 +15,7 @@ F-Droid.
 
 | Version | Date | Commit | Tests passed | Checked in the running app |
 |---|---|---|---|---|
-| 0.1.0-rc.6 | 2026-12-23 | `27ccda6` | App 802, core 344, command line 116, bridge 38, Python 288, native 15 | Android 16 emulator: update from rc.5, recording with the screen off, recovery after the app was closed, backup, restore and exports |
+| 0.1.0-rc.6 | 2026-12-23 | `f677a08` | App 802, core 344, command line 116, bridge 38, Python 288, native 15 | Android 16 emulator: update from rc.5, recording with the screen off, recovery after the app was closed, backup, restore and exports |
 | 0.1.0-rc.5 | 2026-10-26 | `2d43078` | App 184, core 104, command line 9, Python 78, native 15 | Android 16 emulator: start of the signed APK |
 | 0.1.0-rc.4 | 2026-10-02 | `4d8e2a3` | App 147, native 10; Rust code as in rc.3 | Android 16 emulator: start of the signed APK |
 | 0.1.0-rc.3 | 2026-10-02 | `689bd92` | App 147, core 82, command line 6, native 10 | Android 16 emulator: start of the signed APK |
