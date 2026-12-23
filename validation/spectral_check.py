@@ -1,10 +1,7 @@
-"""Spectral-moments validation tier: CoG, SD, skewness, kurtosis vs Praat.
+"""Spectral moments against Praat's Spectrum queries at power 2.
 
-Synthesizes fricative-like noise spectra (band-passed, high-passed,
-sloped) plus tonal edge cases, then compares openphon-core's spectral
-moments against Praat's Spectrum queries (parselmouth, power p = 2) on
-the same files. Promoted to a release gate only if parity holds (see
-VALIDATION.md).
+The signals are fricative-like noises, one with a falling slope, and two tones.
+Exits with 1 beyond the limits.
 """
 import csv, os, struct, subprocess, sys, wave
 from pathlib import Path
@@ -26,7 +23,7 @@ def white(dur_s):
 
 
 def highpass(x, alpha=0.95):
-    # First-difference-style high-pass: y[n] = x[n] - alpha*x[n-1].
+    # y[n] = x[n] - alpha*x[n-1]
     y = np.copy(x)
     y[1:] -= alpha * x[:-1]
     return y
@@ -35,14 +32,14 @@ def highpass(x, alpha=0.95):
 def cases():
     d = 0.8
     yield "sp_white", white(d)
-    # Sibilant-like: high-passed noise shaped by a high resonance.
+    # High-passed noise with a high resonance.
     yield "sp_s_like", resonator(highpass(white(d)), 7500, 1500)
     yield "sp_sh_like", resonator(highpass(white(d)), 4000, 1200)
-    # Low, compact spectrum: band-passed noise at 1.5 kHz.
+    # Band-passed noise at 1.5 kHz.
     yield "sp_band15", resonator(white(d), 1500, 400)
-    # Sloped broadband (integrated white ~ -6 dB/oct).
+    # Integrated white noise, about -6 dB/oct.
     yield "sp_sloped", np.cumsum(white(d)) * 0.01
-    # Tonal edge case: two equal tones.
+    # Two equal tones.
     t = np.arange(int(SR * d)) / SR
     yield "sp_twotone", np.sin(2 * np.pi * 2000 * t) + np.sin(2 * np.pi * 6000 * t)
 
@@ -86,7 +83,7 @@ def main():
         cog_rel.append(abs(op[0] - pr[0]) / pr[0])
         sd_rel.append(abs(op[1] - pr[1]) / pr[1])
         skew_abs.append(abs(op[2] - pr[2]))
-        # Kurtosis is unbounded; compare relative to its magnitude + 1.
+        # Relative to the magnitude + 1, since kurtosis is unbounded.
         kurt_rel.append(abs(op[3] - pr[3]) / (abs(pr[3]) + 1.0))
 
     gates = [

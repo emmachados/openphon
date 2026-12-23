@@ -1,10 +1,14 @@
-"""Native invariant scoring must reject roundoff excitation and vacuous passes."""
+"""Scoring of resampling_check.py."""
 
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
-from resampling_check import (constant_metrics, gap_metrics,
+import resampling_check
+from resampling_check import (constant_metrics, gap_metrics, native_track,
                               quiet_track_metrics, scaled_signal_metrics)
 
 
@@ -78,6 +82,18 @@ class ResamplingEvidenceTests(unittest.TestCase):
         shifted = track([0.11, 0.21], [[500, 1500, 2500, 0, 0]] * 2)
         with self.assertRaises(ValueError):
             quiet_track_metrics(normal, shifted)
+
+    def test_a_filtered_track_with_a_wide_candidate_is_an_error(self):
+        header = ",".join(["time_s", *(f"f{k}_hz" for k in range(1, 6)), *(f"b{k}_hz" for k in range(1, 6))])
+
+        def driver(command, **_):
+            Path(command[-1]).write_text(f"{header}\n0.1,500,1500,2500,0,0,80,565,100,0,0\n")
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(resampling_check.subprocess, "run", driver):
+            args = "proof", Path(tmp), Path(tmp) / "in.f64", 16000
+            self.assertEqual(native_track(*args, "unfiltered")[2][0, 1], 565)
+            with self.assertRaisesRegex(ValueError, "over the filter's limit"):
+                native_track(*args, "filtered")
 
 
 if __name__ == "__main__":

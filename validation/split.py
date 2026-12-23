@@ -1,35 +1,14 @@
-"""Speaker-disjoint partition of a real-speech tier.
+"""Speaker-disjoint partition of a real-speech tier: parameters are tuned on
+the `calib` speakers and scored on the `eval` speakers.
 
-Any parameter tuned against a real tier (notably the pitch tracker's
-unvoiced candidate cost, Section 4.7 of the paper) must be tuned on one half
-of the speakers and gated on the other, or the reported gate is a tuned
-quantity presented as a held-out one.
-
-The partition is:
-
-  deterministic   a fixed BLAKE2b hash of the speaker id, not a random seed,
-                  so the split is identical on every machine and in every
-                  release without storing a seed or a file list;
-  speaker-disjoint  every recording by a speaker lands in the same half;
-  corpus-stratified  each corpus is split separately, so both halves keep a
-                  similar mix of broadcast and consumer-microphone speech.
-
-Speaker identity is derived from the recording stem, which encodes it:
-`cp04_07` and `cv12_02` are speakers `cp04` and `cv12` in the public tier,
-whose stems `sample_public.py` numbers per speaker; `sp3_002` is speaker
-`sp3` in the secondary spontaneous tier.
-
-The public tier is the gated one and is what this partition exists for. The
-secondary spontaneous tier holds 8 speakers, too few to divide into halves
-that would mean anything, so it is reported rather than gated and is not
-partitioned; `speaker_of` still recognises its stems, because the bootstrap
-and the divergence measurement group by speaker on every tier.
+One bit of a BLAKE2b hash of the speaker id gives the subset, so new speakers
+move nobody. The stem holds the id: `cp04_07` is of speaker `cp04`.
 
 Usage:
-    python split.py --dir wavs/public   # the gated tier's partition
-    python split.py --dir wavs/public --save baseline.json
-    python split.py --dir wavs/public --against baseline.json
-    from split import half_for, speaker_of
+  python split.py --dir wavs/public
+  python split.py --dir wavs/public --save baseline.json
+  python split.py --dir wavs/public --against baseline.json
+  from split import half_for, speaker_of
 """
 
 import hashlib
@@ -43,10 +22,8 @@ PUBLIC = HERE / "wavs" / "public"
 REAL = HERE / "wavs" / "real"
 
 # Public tier: "cp<NN>_<MM>" (CIEMPIESS Light) and "cv<NN>_<MM>" (Common
-# Voice), numbered per speaker by sample_public.py. Secondary spontaneous
-# tier: "sp<N>_<MM>", numbered per speaker by sample_real.py. The older
-# "sp<N>_short"/"sp<N>_long" stems are still recognised so that caches
-# written before the resampling remain readable.
+# Voice). Secondary tier: "sp<N>_<MM>", with "short" and "long" in older
+# caches.
 _PATTERNS = (
     (re.compile(r"^(sp\d+)_(?:\d+|short|long)$"), "spontaneous"),
     (re.compile(r"^(cp\d+)_\d+$"), "ciempiess_light"),
@@ -84,22 +61,10 @@ def _bit(speaker):
 def partition(stems, rule="hashbit"):
     """Return {speaker: 'calib'|'eval'}, stratified by corpus.
 
-    Two rules, because the change between them is itself a result.
-
-    `alternate` orders the speakers of each corpus by their hash and
-    assigns them alternately. It balances the halves exactly, and it is not
-    monotone under growth: inserting one speaker into the hash order flips
-    the parity of everyone below them. When the public tier grew from 40
-    speakers to 120, 22 of the original 40 changed halves. A held-out gate
-    whose held-out set is redefined by adding data is not held out in any
-    useful sense.
-
-    `hashbit` assigns each speaker independently from one bit of their own
-    hash. Adding, removing or reordering speakers cannot move anyone else,
-    so the partition is stable under growth. The cost is that the halves
-    are only balanced in expectation; the observed imbalance is reported by
-    the command-line summary rather than corrected, since correcting it
-    would reintroduce a dependence between speakers.
+    `hashbit` takes one bit of each speaker's own hash: the partition is stable
+    when speakers are added, and balanced only in expectation. `alternate`
+    assigns speakers in hash order: balanced exactly, but a new speaker moves
+    others.
     """
     by_corpus = defaultdict(set)
     for s in stems:
@@ -137,23 +102,17 @@ def main():
     ap.add_argument("--dir", default=str(PUBLIC), help="directory of recordings")
     ap.add_argument("--rule", choices=["hashbit", "alternate"],
                     default="hashbit",
-                    help="hashbit assigns each speaker from one bit of "
-                         "their own hash and is stable under growth; "
-                         "alternate is the earlier rule, balanced but not "
-                         "monotone, kept so the change can be reported")
+                    help="hashbit uses one bit of each speaker's hash and is "
+                         "stable when speakers are added; alternate is the "
+                         "earlier rule")
     ap.add_argument("--quiet", action="store_true",
                     help="summary only, without the per-recording table")
     ap.add_argument("--save", metavar="PATH",
                     help="write {speaker: half} as JSON, to be compared "
                          "against a later partition with --against")
     ap.add_argument("--against", metavar="PATH",
-                    help="a partition saved earlier by --save. Prints which "
-                         "speakers kept their half and which moved when the "
-                         "tier changed size. Alternate-by-hash assignment is "
-                         "deterministic but not monotone: inserting a speaker "
-                         "into the hash order shifts the parity of everyone "
-                         "below them, so this reports the churn rather than "
-                         "assuming there is none.")
+                    help="partition saved with --save; prints the speakers "
+                         "that changed half")
     args = ap.parse_args()
 
     assignment, stems = load_assignment(args.dir, args.rule)
@@ -171,9 +130,7 @@ def main():
         print(f"\n{half}: {len(spks)} speakers, {len(recs)} recordings")
         print("  speakers:", " ".join(spks))
 
-    # What changing the rule is worth, on the tier as it stands. Reporting
-    # it here means the move to a growth-stable rule cannot be read as
-    # choosing a partition after seeing results.
+    # The other rule, for comparison.
     other = "alternate" if args.rule == "hashbit" else "hashbit"
     alt = partition(stems, other)
     moved_rule = sorted(s for s in assignment if alt.get(s) != assignment[s])

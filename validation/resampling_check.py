@@ -1,18 +1,10 @@
-"""Native constant-preservation and silent-gap invariants, without speech scoring.
+"""Constant, silent and quiet signals in the resampler and formant tracker.
 
-The Rust driver links the current release openphon_core library. It contains
-no copied resampling, preprocessing, LPC or root algorithm. Inputs are fresh
-synthetic float64 arrays; the eight existing dropout fixtures are quantized
-through PCM16 before analysis to match their WAV representation. Float64
-transport preserves the additional 1e-12-amplitude control, which PCM16
-would erase before it reached the estimator.
-
-Exact constants must remain exact in complete resampling kernels. Gap checks
-use the declared 60 ms guard around each audio discontinuity, exceeding the
-25 ms formant half-window, resampler support and pre-emphasis delay. They
-exercise both raw candidates and the shipped 400 Hz selection. Quiet-signal
-checks test numerical scale invariance, not acoustic accuracy or a silence
-threshold. No public audio, Praat implementation, or historical module is used.
+A Rust driver links the current openphon_core and reads synthetic float64
+arrays, which keep an amplitude of 1e-12 that 16-bit PCM would lose. Constants
+must stay exact inside complete kernels. Frames 60 ms or more inside a gap must
+have no formants, with and without the bandwidth filter. Scaling a signal must
+not change its formants.
 """
 
 import argparse
@@ -43,8 +35,10 @@ DIRECT_DURATION_S = 0.4
 DIRECT_GUARD_S = 0.02
 QUIET_FIXTURE = "transition_dropout_ab_f0100"
 QUIET_ACTIVE_INTERVAL_S = (0.1, 0.6)
+MODES = ("unfiltered", "filtered")
+MAX_BANDWIDTH_HZ = 400.0
 
-DRIVER = r'''use openphon_core::formant::{resample, track_formants, FormantParams};
+DRIVER = r'''use openphon_core::formant::{resample, track_formants, FormantParams, MAX_BANDWIDTH_HZ};
 use std::io::Write;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -66,9 +60,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "track" => {
             let mut params = FormantParams::default();
             match args[4].as_str() {
-                "raw" => params.max_bandwidth_hz = f64::INFINITY,
-                "default" => {},
-                _ => return Err("track setting must be raw or default".into()),
+                "unfiltered" => params.max_bandwidth_hz = f64::INFINITY,
+                "filtered" => params.max_bandwidth_hz = MAX_BANDWIDTH_HZ,
+                _ => return Err("track setting must be unfiltered or filtered".into()),
             }
             let track = track_formants(&samples, args[3].parse()?, &params);
             writeln!(out, "time_s,f1_hz,f2_hz,f3_hz,f4_hz,f5_hz,b1_hz,b2_hz,b3_hz,b4_hz,b5_hz")?;
@@ -179,15 +173,17 @@ def quiet_track_metrics(normal, quiet, interval=QUIET_ACTIVE_INTERVAL_S):
 
 
 def build_driver(work):
-    """Select Cargo's current library artifact, avoiding stale cached rlibs."""
+    """The library that this build produced, never a stale one."""
     command = ["cargo", "build", "--locked", "--release", "--lib", "--manifest-path",
                str(ROOT / "core/Cargo.toml"), "--message-format=json"]
     build = subprocess.run(command, check=True, capture_output=True, text=True)
-    libraries = []
+    libraries, folders = [], set()
     for line in build.stdout.splitlines():
         message = json.loads(line)
-        if (message.get("reason") == "compiler-artifact"
-                and message.get("target", {}).get("name") == "openphon_core"):
+        if message.get("reason") != "compiler-artifact":
+            continue
+        folders.update(Path(name).parent for name in message["filenames"] if name.endswith((".rlib", ".rmeta")))
+        if message.get("target", {}).get("name") == "openphon_core":
             libraries.extend(Path(name) for name in message["filenames"] if name.endswith(".rlib"))
     if len(libraries) != 1:
         raise RuntimeError(f"Expected one current core library artifact, found {len(libraries)}")
@@ -195,7 +191,7 @@ def build_driver(work):
     source, binary = work / "driver.rs", work / "resampling-proof"
     source.write_text(DRIVER, encoding="utf-8")
     subprocess.run(["rustc", "--edition=2024", "-O", str(source), "--extern",
-                    f"openphon_core={library}", "-L", f"dependency={library.parent / 'deps'}",
+                    f"openphon_core={library}", *(f"-Ldependency={folder}" for folder in sorted(folders)),
                     "-o", str(binary)], check=True, capture_output=True)
     return binary, library
 
@@ -223,6 +219,8 @@ def native_track(binary, work, path, rate, mode):
     bandwidth = np.array([[float(row[f"b{k}_hz"]) for k in range(1, 6)] for row in rows])
     track = times, frequency, bandwidth
     _validate_track(track)
+    if mode == "filtered" and np.any(bandwidth > MAX_BANDWIDTH_HZ):
+        raise ValueError("The filtered track holds a bandwidth over the filter's limit")
     return track
 
 
@@ -268,7 +266,7 @@ def run_check(output):
                          "construction": "0.25 over [0.1,0.2) seconds, otherwise exactly zero; duration 1.6 s",
                          "input_sha256": sha256(pulse_path),
                          "modes": {mode: gap_metrics(native_track(binary, work, pulse_path, rate, mode), (0.76, 0.84))
-                                   for mode in ("raw", "default")}})
+                                   for mode in MODES}})
             print(f"  rate {rate}: constants, scale invariance and pulse gap", flush=True)
 
         fixtures = [f for f in transitions.fixture_specs() if f["condition"] == "dropout"]
@@ -281,7 +279,7 @@ def run_check(output):
             start, stop = fixture["dropouts_s"][0]
             interval = start + fixture["guard_s"], stop - fixture["guard_s"]
             tracks = {mode: native_track(binary, work, path, fixture["sample_rate_hz"], mode)
-                      for mode in ("raw", "default")}
+                      for mode in MODES}
             gaps.append({"stem": fixture["stem"], "input_rate_hz": fixture["sample_rate_hz"],
                          "construction": "Existing deterministic dropout fixture after PCM16 quantization",
                          "fixture": fixture, "input_sha256": sha256(path),
@@ -306,7 +304,7 @@ def run_check(output):
         "scope": "Fresh synthetic inputs only; no public or private speech and no formant-accuracy claim",
         "source_sha256": hashes, "driver_sha256": hashlib.sha256(DRIVER.encode()).hexdigest(),
         "native_binary_sha256": binary_hash, "core_library_sha256": library_hash,
-        "environment": {"python": platform.python_version(), "numpy": np.__version__, "platform": platform.platform(),
+        "environment": {"python": platform.python_version(), "numpy": np.__version__, "platform": f"{platform.system()} {platform.machine()}",
                         "rustc": subprocess.check_output(["rustc", "--version"], text=True).strip()},
         "design": {"input_rates_hz": list(INPUT_RATES_HZ), "output_rate_hz": OUTPUT_RATE_HZ,
                    "rate_paths": "11000: identity; 44101: generic coefficient-table fallback; other rates: polyphase",
@@ -318,7 +316,7 @@ def run_check(output):
                    "constant_policy": "Exact equality in complete-kernel interiors; no amplitude threshold",
                    "boundary_scope": "Zero-padding boundary equivalence is checked by core unit tests; excluded here",
                    "quiet_control": "Same float64 samples attenuated by 1e-12 after PCM16 fixture construction",
-                   "raw_max_bandwidth_hz": None, "default_max_bandwidth_hz": 400.0},
+                   "unfiltered_max_bandwidth_hz": None, "filtered_max_bandwidth_hz": MAX_BANDWIDTH_HZ},
         "resampling": direct, "silent_regions": gaps, "quiet_tracks": quiet_rows,
         "n_checks": len(checks), "n_passed": int(sum(checks)), "passed": bool(all(checks)),
         "enforced_in_ci": True,

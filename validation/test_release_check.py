@@ -1,4 +1,4 @@
-"""Integrity failures must stop release scoring before references are generated."""
+"""Integrity failures stop release_check.py before references are generated."""
 
 import csv
 import json

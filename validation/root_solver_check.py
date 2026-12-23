@@ -1,11 +1,9 @@
-"""Native root-solver evidence on fixed polynomials, without speech scoring.
+"""The pole finder and its earlier version, on fixed polynomials.
 
-The default baseline embeds the exact prior root function. A preserved
-formant.rs can override it with --baseline. Baseline and candidate modules
-are copied into an isolated directory and compiled into one Rust executable.
-The candidate must expose checked_poly_roots.
-No Praat implementation source is used. This checks numerical acceptance,
-not formant accuracy or recovery of information lost in LPC estimation.
+The earlier one has none of the checks. Both are compiled into one Rust
+program; --baseline takes the earlier function from a formant.rs instead of the
+copy below. This tests which root sets are accepted, and says nothing about the
+accuracy of formants.
 """
 
 import argparse
@@ -20,9 +18,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CORE = HERE.parent / "core"
 
-# Exact prior pub fn poly_roots from the preserved full formant.rs with SHA-256
-# e72a7a760848e7198e43cb0e2b3da2c908585e107821c001f3ec5b277c01d724.
-# Only its Complex64 import is added; waveform preprocessing is not used here.
+# The earlier poly_roots, from the formant.rs with this SHA-256, with its
+# Complex64 import added.
 LEGACY_FULL_SOURCE_SHA256 = "e72a7a760848e7198e43cb0e2b3da2c908585e107821c001f3ec5b277c01d724"
 LEGACY_ROOT_SOURCE = r'''use rustfft::num_complex::Complex64;
 
@@ -137,7 +134,7 @@ def sha256(data):
 
 
 def matching_error(expected, reported):
-    """Minimum maximum root error over bijections, retaining multiplicities."""
+    """Smallest maximum root error over one-to-one matchings."""
     if len(expected) != len(reported) or not expected:
         return None
     states = {0: 0.0}
@@ -222,10 +219,15 @@ def main(argv=None):
     candidate_hash = sha256(candidate)
     if args.expected_current_sha256 and candidate_hash != args.expected_current_sha256:
         raise ValueError("Candidate source differs from the frozen SHA-256")
-    libraries = sorted((CORE / "target/release/deps").glob("librustfft-*.rlib"), key=lambda p: p.stat().st_mtime)
-    if not libraries:
-        raise RuntimeError("Build the release core first: cargo build --release --manifest-path core/Cargo.toml")
-    library = libraries[-1]
+    # Cargo names its files; their place depends on its version.
+    build = subprocess.run(["cargo", "build", "--locked", "--release", "--lib", "--manifest-path",
+                            str(CORE / "Cargo.toml"), "--message-format=json"],
+                           check=True, stdout=subprocess.PIPE, text=True)
+    libraries = {message["target"]["name"]: Path(name)
+                 for message in map(json.loads, build.stdout.splitlines())
+                 if message.get("reason") == "compiler-artifact"
+                 for name in message["filenames"] if name.endswith(".rlib")}
+    library = libraries["rustfft"]
     work = args.work_directory or Path(tempfile.mkdtemp(prefix="openphon-root-proof-"))
     work.mkdir(parents=True, exist_ok=True)
     for name, data in (("baseline.rs", baseline), ("candidate.rs", candidate), ("main.rs", DRIVER.encode())):
@@ -234,7 +236,9 @@ def main(argv=None):
             raise ValueError(f"Evidence directory contains a different {name}")
         target.write_bytes(data)
     command = ["rustc", "--edition=2021", "-O", str(work / "main.rs"), "--extern",
-               f"rustfft={library}", "-L", f"dependency={library.parent}", "-o", str(work / "root-proof")]
+               f"rustfft={library}",
+               *(f"-Ldependency={folder}" for folder in sorted({p.parent for p in libraries.values()})),
+               "-o", str(work / "root-proof")]
     subprocess.run(command, check=True)
     native_output = subprocess.check_output([str(work / "root-proof")], text=True)
     (work / "native.jsonl").write_text(native_output)
@@ -255,7 +259,8 @@ def main(argv=None):
                           "rustfft_rlib": sha256(library.read_bytes())},
         "baseline_source_kind": "provided_full_module" if args.baseline else "embedded_frozen_root_function",
         "rustc": subprocess.check_output(["rustc", "--version"], text=True).strip(),
-        "compile_command": command, "artifact_directory": str(work),
+        "compile_command": [part.replace(str(work), "WORK").replace(str(HERE.parent), ".")
+                            for part in command],
     })
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")

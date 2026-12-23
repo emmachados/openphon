@@ -1,4 +1,4 @@
-"""The root proof must retain multiplicity and distinguish rejection from error."""
+"""Root matching, metrics and report of root_solver_check.py."""
 
 import unittest
 

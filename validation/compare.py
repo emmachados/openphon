@@ -1,18 +1,12 @@
-"""Compare openphon-core tracks against Praat references. The release gate.
+"""Compare openphon's tracks with Praat's references: the release gate.
 
-For every wavs/*.wav with references in refs/, runs the core's tracks_csv
-example and computes:
+For every WAV in wavs/ with references in refs/, runs the tracks_csv example
+and computes the voicing agreement, the median |dF0| on frames voiced in both
+and the errors of F1 to F3 where both report a value. The gates read the
+unfiltered formant track, the default of the app; the track with the 400 Hz
+bandwidth filter is scored beside it. Rows by file are diagnostic.
 
-  F0:       voicing agreement (%), median |dF0| on frames voiced in both
-  Formants: RMSE of F1..F3 on frames where both trackers report a value
-
-Gate thresholds (from the founding plan):
-  voicing agreement > 99%          (aggregate over the benchmark set)
-  median F0 deviation < 2 Hz       (aggregate, voiced frames)
-  F1/F2/F3 RMSE < 150 / 250 / 350 Hz (aggregate), inside the divergence
-  envelope between established methods measured by intertracker.py
-
-Exit code 0 iff all gates pass. Per-file rows are diagnostic.
+The targets are GATES and REAL_GATES. Exit code 0 if all gates pass.
 """
 
 import csv
@@ -36,10 +30,12 @@ CORE = HERE.parent / "core"
 
 MATCH_TOL_S = 0.005
 
-# Known F0 of the synthetic benchmark files (see synthesize.py): every file
-# is voiced end-to-end, so truth-based scoring needs only stem -> f0(t).
-# The jittered file's truth is its nominal F0 (per-cycle jitter is zero-mean);
-# measured deviation there includes the real jitter, not tracker error alone.
+# Arguments of tracks_csv for each formant track.
+FORMANT_TRACKS = {"unfiltered": ["raw"], "filtered": []}
+MAX_BANDWIDTH_HZ = 400.0
+
+# Known F0 of the synthetic files (synthesize.py). The truth of the jittered
+# file is its nominal F0.
 from synthesize import VOWELS  # noqa: E402
 
 TRUTH_F0 = {name: (lambda t, f=f0: f) for name, f0, _ in VOWELS}
@@ -54,22 +50,12 @@ TRUTH_F0["ai_diphthong_120"] = lambda t: 120.0
 TRUTH_F0["male_a_110_sr16k"] = lambda t: 110.0
 TRUTH_F0["male_a_110_sr48k"] = lambda t: 110.0
 
-# Files that are unvoiced by construction: truth-voiced% must be ~0 and no
-# F0 comparison applies.
+# Unvoiced by construction: no F0 comparison applies.
 TRUTH_UNVOICED = {"whisper_a"}
 
-# Known formant poles of the synthetic files. synthesize.py builds every one
-# of them by cascading second-order resonators whose pole angle is
-# 2*pi*f/sr, so the synthesis frequency IS the pole frequency, which is the
-# quantity an LPC tracker estimates. It is not the spectral peak: a pole of
-# finite bandwidth puts the peak of |H| slightly below the pole, and
-# cascading shifts it further, so a peak-picking method would be scored
-# against the wrong target here and an LPC method is not.
-#
-# This is the one tier on which formant accuracy is measurable at all, and
-# until now nothing scored it: compare.py measured openphon against Praat on
-# material whose answer was known, and reported the disagreement rather than
-# the error. See docs/VALIDATION.md.
+# Known formant poles of the synthetic files. The resonators of synthesize.py
+# have their poles at the synthesis frequencies; the spectral peaks lie
+# slightly below.
 _MALE_A = (700.0, 1220.0, 2600.0, 3500.0)
 _FEMALE_A = (850.0, 1220.0, 2810.0, 3900.0)
 
@@ -85,19 +71,19 @@ for _stem in ("male_a_glide_100_200", "male_a_110_snr20", "male_a_110_snr10",
               "male_a_110_sr48k", "whisper_a"):
     FORMANT_TRUTH[_stem] = _static(*_MALE_A)
 FORMANT_TRUTH["female_a_210_natural"] = _static(*_FEMALE_A)
-# The CV onset glides F1 and F2 off a stop locus over the first 80 ms.
+# F1 and F2 glide from a stop locus over the first 80 ms.
 FORMANT_TRUTH["ba_110"] = lambda t: (
     250.0 + (700.0 - 250.0) * min(t / 0.08, 1.0),
     900.0 + (1220.0 - 900.0) * min(t / 0.08, 1.0),
     2600.0, 3500.0)
-# The diphthong glides F1 and F2 across its whole 0.8 s.
+# F1 and F2 glide over the whole 0.8 s.
 FORMANT_TRUTH["ai_diphthong_120"] = lambda t: (
     700.0 + (300.0 - 700.0) * t / 0.8,
     1220.0 + (2300.0 - 1220.0) * t / 0.8,
     2600.0, 3500.0)
 
-# Frames within this margin of the file edges are excluded from truth
-# scoring: neither tracker has a full analysis window there.
+# Frames nearer than this to the ends are not scored against the truth: no
+# tracker has a full window there.
 TRUTH_MARGIN_S = 0.05
 
 GATES = {
@@ -108,24 +94,10 @@ GATES = {
     "f3_rmse_hz": 350.0,
 }
 
-# Real-speech gates. The GATED real-speech tier is wavs/public/, built from
-# redistributable corpora so a reader can rebuild and re-score it; the
-# secondary tier wavs/real/ holds local-only participant recordings from 8
-# speakers, too few to partition, and is reported rather than gated.
-# Real speech has no ground truth, so gates measure agreement with Praat:
-#   - voicing: >90% guards the calibrated operating point. See
-#     docs/VALIDATION.md for what the public tier reaches against it and
-#     for the divergence envelope the threshold is read against.
-#   - formants: gated on the MEDIAN |dF| over frames both trackers call
-#     voiced, at ~3% of nominal formant frequency (the classical formant
-#     JND): 15/45/75 Hz for F1/F2/F3, observed 7/22/32. RMSE is reported
-#     but not gated: its tail is pole-labeling swaps (F1/F2 merges) on
-#     ~1% of frames, which median agreement rightly ignores -- the same
-#     tail appears between Praat's own Burg and Split-Levinson formant
-#     algorithms (intertracker.py), so it is a property of LPC formant
-#     analysis, not of this implementation.
-# Both sets of gates sit inside the divergence envelope that
-# intertracker.py measures between established methods on this material.
+# Targets for agreement with Praat on real speech, which has no ground truth.
+# Those of the formants are about 3 % of the nominal frequency, the classical
+# difference limen, and apply to medians, because swapped pole labels dominate
+# the RMSE.
 REAL_GATES = {
     "voicing_agreement_pct": 90.0,
     "f0_median_dev_hz": 2.0,
@@ -156,18 +128,10 @@ def match_frames(t_ref, t_got):
 
 
 def match_coverage(t_ref, t_got, pairs):
-    """How much of a comparison the frame matching actually kept.
+    """How much of a comparison the frame matching kept.
 
-    match_frames() drops any reference frame with no partner inside
-    MATCH_TOL_S and reports nothing when it does, so a comparison can lose
-    most of its frames and still print a plausible number. It also permits
-    one `got` frame to answer for several `ref` frames, which double-counts
-    that frame's deviation. Both go unnoticed without these counts.
-
-    The failure mode this exists to catch: the two grids are offset by
-    almost exactly MATCH_TOL_S, every ref frame is then equidistant from
-    two got frames, and which ones survive is decided by floating-point
-    rounding rather than by anything acoustic.
+    When two grids are offset by almost MATCH_TOL_S, rounding decides which
+    frames survive, and one `got` frame can answer for two of `ref`.
     """
     offsets = [abs(t_got[j] - t_ref[i]) for i, j in pairs]
     return {
@@ -184,13 +148,10 @@ def match_coverage(t_ref, t_got, pairs):
 
 
 def truth_scores(stem, times, f0):
-    """Score one tracker's pitch track against the known synthesis F0.
+    """Score a pitch track against the known synthesis F0, away from the edges.
 
-    Returns (voiced_recall_pct, median_dev_hz, gross_err_pct) over frames
-    away from the file edges, or None for files without a truth entry.
-    Ground truth: every benchmark file is voiced throughout, so voiced
-    recall is simply the voiced fraction; gross errors are voiced frames
-    more than 20% off the true F0 (octave-class mistakes).
+    Returns (voiced_recall_pct, median_dev_hz, gross_err_pct), or None for
+    files without a truth entry. A gross error is over 20 % off.
     """
     fn = TRUTH_F0.get(stem)
     if fn is None and stem not in TRUTH_UNVOICED:
@@ -211,34 +172,19 @@ def truth_scores(stem, times, f0):
     return recall, med, gross
 
 
-# Cost of leaving a true pole with no reported pole assigned to it. Set far
-# above any plausible frequency error so that the assignment only ever
-# leaves a pole unmatched for want of a candidate.
+# Above any plausible frequency error: a pole is left unmatched only for want
+# of a candidate.
 MISSING_COST_HZ = 1e6
 
 
 def assign_poles(reported, truth):
     """Order-preserving one-to-one assignment of true poles to reported ones.
 
-    An LPC analysis asked for five formants below 5500 Hz places five poles
-    whether or not the signal has five resonances, and a spurious pole takes
-    the label of the resonance above it, pushing every higher label up by
-    one. The labelled error that follows is not an estimation error: the
-    pole is there, under another name. Both quantities are worth having, so
-    this recovers the assignment and the labelled comparison is kept beside
-    it.
+    A spurious pole takes the label of the resonance above it and shifts the
+    rest; the assignment separates that from estimation error. It minimises the
+    absolute frequency error and never drops a match for being large.
 
-    Formants are ordered, so the assignment must be monotone; that makes it
-    a small dynamic program rather than a general matching problem. Cost is
-    absolute frequency error. A true pole may also be left unmatched, at
-    cost MISSING_COST_HZ, which is set far above any plausible error so
-    that leaving a pole unmatched happens only when there are not enough
-    reported poles to go round, never as a way of dropping a bad match. A
-    match is therefore never discarded for being large, which would bias
-    the corrected error downward.
-
-    Returns a list of length len(truth) holding the index into `reported`
-    assigned to each true pole, or None where none was.
+    Returns, for each true pole, an index into `reported` or None.
     """
     n_t, n_r = len(truth), len(reported)
     INF = float("inf")
@@ -271,24 +217,12 @@ def assign_poles(reported, truth):
 
 
 def formant_truth_scores(stem, times, F, n_cols=3):
-    """Score one tracker's formant track against the known synthesis poles.
+    """Score a formant track against the known synthesis poles.
 
-    `F` is a dict k -> array of Hz on `times`, zero where the tracker
-    reported nothing; `n_cols` is how many pole columns the tracker emitted.
-    Frames within TRUTH_MARGIN_S of an edge are excluded, as for F0: neither
-    tracker has a full analysis window there, and the amplitude ramp means
-    the LPC fit is to a signal that is barely present.
-
-    Two scorings are returned. `labelled` compares the tracker's Fk column
-    with the k-th synthesis pole, which is what a user of the tracker reads.
-    `assigned` compares each synthesis pole with whichever reported pole the
-    monotone assignment gives it, which is what the tracker estimated. The
-    gap between them is the cost of the label, not of the estimate, and
-    `pct_label_shift` says how often the two disagree.
-
-    Reported per formant: the count, the median absolute error, the RMSE and
-    the signed median, because a systematic offset and a symmetric spread
-    are different failures and the absolute error hides which one this is.
+    `F` maps k to Hz on `times`, zero where nothing was reported; `n_cols` is
+    the number of pole columns. `labelled` compares column Fk with the k-th
+    pole, `assigned` each pole with the one that assign_poles() gives it, and
+    `pct_label_shift` is how often the two differ.
     """
     fn = FORMANT_TRUTH.get(stem)
     if fn is None or not len(times):
@@ -320,13 +254,13 @@ def formant_truth_scores(stem, times, F, n_cols=3):
                 labelled_err[k].append(row[k - 1] - truth[k - 1])
             else:
                 missing[k] += 1
-        present = [v for v in row if v > 0]
+        slots = [j for j, v in enumerate(row) if v > 0]
+        present = [row[j] for j in slots]
         pick = assign_poles(present, truth)
         n_frames += 1
-        # A shifted label and a missing pole are different failures: the
-        # first says the estimate is there under another name, the second
-        # that the method did not report it at all.
-        if any(j is not None and j != k for k, j in enumerate(pick)):
+        # A shifted label has an estimate under another name; a missing pole
+        # has none.
+        if any(j is not None and slots[j] != k for k, j in enumerate(pick)):
             n_shift += 1
         if any(j is None for j in pick):
             n_unmatched += 1
@@ -349,8 +283,8 @@ def formant_truth_scores(stem, times, F, n_cols=3):
 
 
 def frame_voiced_mask(times, rp, gp):
-    """For each formant-frame time, True iff the nearest pitch frame of
-    BOTH trackers (within 6 ms) is voiced."""
+    """Whether both trackers voice the nearest pitch frame, within 6 ms, at
+    each formant-frame time."""
 
     def voiced_at(track_t, track_v, t):
         i = int(np.searchsorted(track_t, t))
@@ -377,47 +311,60 @@ def build_core_binary():
     return CORE / "target" / "release" / "examples" / exe
 
 
+def operating_point(exe, env=None):
+    """The settings a tracks_csv build applies, asked of the build itself."""
+    params = json.loads(subprocess.run(
+        [str(exe), "--params"], check=True, capture_output=True,
+        env=env, text=True).stdout)
+    limit = params.pop("formant_max_bandwidth_hz")
+    if limit != MAX_BANDWIDTH_HZ:
+        raise ValueError(f"The bandwidth filter's limit is {limit} Hz, not {MAX_BANDWIDTH_HZ}")
+    return {**params, "formant_filter_max_bandwidth_hz": limit}
+
+
+def write_tracks(exe, wav, outdir, track, env=None):
+    """Write both CSVs of a recording; return its `track` formants."""
+    subprocess.run([str(exe), str(wav), str(outdir), *FORMANT_TRACKS[track]],
+                   check=True, capture_output=True, env=env)
+    cols = read_csv(Path(outdir) / f"{Path(wav).stem}.formant.csv")
+    if track == "filtered" and any(np.any(cols[f"b{k}_hz"] > MAX_BANDWIDTH_HZ)
+                                   for k in range(1, 6)):
+        raise ValueError(f"The filtered track of {Path(wav).stem} holds a bandwidth over the limit")
+    return cols
+
+
 def main(argv=None):
     import argparse
 
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
         "--split", choices=["all", "calib", "eval"], default="all",
-        help="restrict the GATED public tier to one half of a speaker-disjoint "
-             "partition (see split.py). Parameters tuned against that tier "
-             "must be swept on 'calib' and gated on 'eval'; 'all' reports the "
-             "pooled figure and is not a held-out result. The secondary "
-             "spontaneous tier is never partitioned: 8 speakers do not divide "
-             "into halves that mean anything, which is why nothing is tuned "
-             "against it and nothing is gated on it.")
+        help="part of the public recordings to score: 'calib' for tuning, "
+             "'eval' for the checks, 'all' for both (see split.py)")
     ap.add_argument(
         "--unvoiced-cost", type=float, default=None,
-        help="override the pitch tracker's unvoiced candidate cost (CMNDF "
-             "units) for this run, via OPENPHON_UNVOICED_COST. The sweep in "
-             "sweep.py uses it; unset, the shipped default applies.")
+        help="cost of the unvoiced candidate for this run; unset, the default "
+             "applies")
     ap.add_argument(
         "--json", dest="json_out", default=None,
         help="write the aggregates, per-file rows and ground-truth rows to "
              "this path as JSON, so callers parse structure rather than text.")
     ap.add_argument(
         "--report-only", nargs="+", default=["real"], metavar="TIER[:METRIC]",
-        help="score and print these gates but keep them out of the exit "
-             "status. A bare tier name exempts that whole tier; "
-             "'TIER:METRIC' exempts one gate of it, e.g. "
-             "'public:voicing_agreement_pct', which is what CI uses so that "
-             "a documented voicing shortfall does not hide a formant "
-             "regression behind a permanently red build. Defaults to the "
-             "secondary spontaneous tier, which carries 8 speakers and so "
-             "cannot support a held-out gate. It is a reporting switch, "
-             "never a threshold change.")
+        help="score and print these checks without failing on them: a tier, or"
+             " one metric of it, as in 'public:voicing_agreement_pct' "
+             "(default: the spontaneous tier)")
     ap.add_argument(
         "--dump-devs", dest="dump_devs", default=None,
-        help="write per-recording absolute formant deviations (both-voiced "
-             "frames) to DIR/<stem>.json, in the shape intertracker.py caches. "
-             "Derived from participant audio: keep it out of the repository.")
+        help="write the absolute formant deviations of each recording to "
+             "DIR/<stem>.json; do not publish them if the audio is private")
+    ap.add_argument(
+        "--tracks-csv", type=Path, default=None,
+        help="score this tracks_csv build, for example an older release's, "
+             "instead of building the current core")
     args = ap.parse_args(argv)
 
-    exe = build_core_binary()
+    exe = args.tracks_csv.resolve() if args.tracks_csv else build_core_binary()
     outdir = Path(tempfile.mkdtemp(prefix="openphon_val_"))
 
     env = dict(os.environ)
@@ -426,18 +373,10 @@ def main(argv=None):
         print(f"unvoiced candidate cost overridden to "
               f"{args.unvoiced_cost} CMNDF\n")
 
-    # The operating point as the binary will actually apply it, asked of the
-    # binary rather than assumed. Recording only the command-line override
-    # left every artefact produced at the shipped default saying nothing
-    # about which default that was.
-    params = json.loads(subprocess.run(
-        [str(exe), "--params"], check=True, capture_output=True,
-        env=env, text=True).stdout)
+    params = operating_point(exe, env)
     print(f"openphon operating point: {params}\n")
-    if params["formant_max_bandwidth_hz"] != 400.0:
-        raise ValueError("Shipped formant evidence requires the 400 Hz default")
-    displayed_evidence = formant_evidence.AgreementEvidence()
-    displayed_truth = []
+    track_evidence = formant_evidence.AgreementEvidence()
+    track_truth = []
     matched_filter_evidence = formant_evidence.AgreementEvidence()
     selection_controls = {}
 
@@ -448,9 +387,7 @@ def main(argv=None):
         return {
             "agree_num": 0,
             "agree_den": 0,
-            # Directional disagreement: which tool voiced a frame the other
-            # did not. Section 4.4 of the paper claims this is symmetric,
-            # which is a claim about these two counts.
+            # Frames that only one of the programs voiced.
             "openphon_only": 0,
             "praat_only": 0,
             "both_voiced_n": 0,
@@ -459,23 +396,16 @@ def main(argv=None):
             "rows": [],
         }
 
-    # Per-tier accumulators: "synth" (gated), "real" (gated when present),
-    # "stress" (diagnostic only). Sub-accumulators keyed "real:<corpus>"
-    # appear on demand and are diagnostic: the real tier draws on two
-    # corpora recorded under different conditions, and pooling them hides
-    # which one carries a result.
+    # Accumulators by tier. Entries "<tier>:<corpus>" appear on demand and are
+    # diagnostic.
     acc = {tier: new_acc() for tier in ("synth", "real", "public", "stress")}
 
-    # Per-file frame-matching coverage, recorded for every comparison so that
-    # a figure computed on a fraction of the frames cannot pass unremarked.
+    # Frame-matching coverage of every comparison.
     coverage = []
 
-    # wavs/ is the gated synthetic benchmark; wavs/real/ holds local-only
-    # real recordings (never committed) gated separately; wavs/stress/
-    # holds deliberately hard material (heavy noise, jittered/creaky
-    # phonation) that is reported for regression visibility but kept out
-    # of the aggregate gates, whose thresholds are calibrated for
-    # realistic recording conditions.
+    # wavs/ is the synthetic benchmark, wavs/real/ holds local recordings that
+    # are never committed, and wavs/stress/ noisy or jittered signals that are
+    # left out of the gates.
     gated = sorted(WAVS.glob("*.wav"))
     real = sorted((WAVS / "real").glob("*.wav"))
     public = sorted((WAVS / "public").glob("*.wav"))
@@ -485,10 +415,8 @@ def main(argv=None):
         return 1
 
     if args.split != "all":
-        # Only the gated tier is partitioned. A parameter swept against it
-        # has to be gated on speakers the sweep never saw; the secondary
-        # spontaneous tier is neither swept against nor gated, so splitting
-        # its 8 speakers would halve a reported figure for no purpose.
+        # Only the public tier is partitioned: the secondary one has 8
+        # speakers.
         from split import half_for, partition, speaker_of
 
         def restrict(wavs, label):
@@ -504,8 +432,7 @@ def main(argv=None):
         public = restrict(public, "public tier (gated)")
         print()
 
-    # The public tier's manifest names each clip's corpus; without it the
-    # tier's aggregate cannot be attributed.
+    # The manifest names the corpus of each clip.
     public_corpus = {}
     manifest = WAVS / "public" / "manifest.csv"
     if public and manifest.exists():
@@ -523,17 +450,9 @@ def main(argv=None):
         if not ref_pitch.exists() or not ref_formant.exists():
             print(f"skipping {wav.stem}: no references (run generate_references.py)")
             continue
-        # "raw" = no bandwidth filter, label-compatible with Praat's raw poles.
-        subprocess.run(
-            [str(exe), str(wav), str(outdir), "raw"],
-            check=True, capture_output=True, env=env,
-        )
+        gf = write_tracks(exe, wav, outdir, "unfiltered", env)
 
-        # Both real tiers also accumulate per corpus, so a pooled figure can
-        # be read back apart. For the private tier corpus_of() is the same
-        # function the speaker-disjoint split uses; for the public tier the
-        # manifest is authoritative, since that tier is assembled from two
-        # corpora with different licences, varieties and recording chains.
+        # The real tiers also accumulate by corpus.
         targets = [acc[tier]]
         corpus = None
         if tier == "real":
@@ -546,10 +465,7 @@ def main(argv=None):
 
         a = acc[tier]
         rp, gp = read_csv(ref_pitch), read_csv(outdir / f"{wav.stem}.pitch.csv")
-        # Both tracks are sampled frame for frame onto one grid placed at
-        # the centre of their phases, so neither is privileged and no frame
-        # is dropped or reused. See gridalign.py for why nearest-frame
-        # pairing cannot do this.
+        # Both tracks on one grid at the centre of their phases (gridalign.py).
         dur = max(rp["time_s"][-1], gp["time_s"][-1]) + gridalign.STEP_S / 2
         tg, samp, pres, gstats = gridalign.align_tracks(
             {"praat": (rp["time_s"], rp["f0_hz"]),
@@ -577,12 +493,10 @@ def main(argv=None):
             t["both_voiced_n"] += int(np.sum(both_voiced))
             t["f0_devs"].extend(devs)
 
-        rf, gf = read_csv(ref_formant), read_csv(outdir / f"{wav.stem}.formant.csv")
-        subprocess.run([str(exe), str(wav), str(outdir)],
-                       check=True, capture_output=True, env=env)
-        sf = read_csv(outdir / f"{wav.stem}.formant.csv")
-        if not np.array_equal(sf["time_s"], gf["time_s"]):
-            raise ValueError(f"Raw and shipped frame grids differ: {wav.stem}")
+        rf = read_csv(ref_formant)
+        ff = write_tracks(exe, wav, outdir, "filtered", env)
+        if not np.array_equal(ff["time_s"], gf["time_s"]):
+            raise ValueError(f"Unfiltered and filtered frame grids differ: {wav.stem}")
         fdur = max(rf["time_s"][-1], gf["time_s"][-1]) + gridalign.STEP_S / 2
         forigin = gridalign.balanced_origin([rf["time_s"][0], gf["time_s"][0]])
         ftg = gridalign.canonical_grid(fdur, gridalign.STEP_S, forigin)
@@ -611,34 +525,29 @@ def main(argv=None):
                       f"{cov['n_matched']}/{cov['n_ref']} "
                       f"({cov['matched_pct']:.1f}%), offsets "
                       f"{cov['offsets_ms']}")
-        # On real continuous speech, formants are only compared on frames
-        # BOTH trackers call voiced: outside speech the LPC poles both
-        # tools report are arbitrary noise fits, and scoring them measures
-        # nothing about formant analysis. Synthetic files are speech
-        # throughout by construction, so no mask is applied there (and the
-        # whispered file keeps its formant row, which is the point of it).
+        # On real speech, only frames that both trackers voice: elsewhere the
+        # LPC poles fit noise. Synthetic files are speech throughout.
         if tier in ("real", "public"):
             voiced_mask = frame_voiced_mask(ftg[fkeep], rp, gp)
         else:
             voiced_mask = np.ones(int(np.sum(fkeep)), dtype=bool)
-        shipped_sampled = {k: gridalign.sample_onto(
-            sf["time_s"], sf[f"f{k}_hz"], ftg)[0][fkeep] for k in (1, 2, 3)}
-        displayed_evidence.add(
+        filtered_sampled = {k: gridalign.sample_onto(
+            ff["time_s"], ff[f"f{k}_hz"], ftg)[0][fkeep] for k in (1, 2, 3)}
+        track_evidence.add(
             wav.stem, tier, {k: fsamp["praat"][k][fkeep] for k in (1, 2, 3)},
-            {"raw": {k: fsamp["openphon"][k][fkeep] for k in (1, 2, 3)},
-             "shipped": shipped_sampled}, voiced_mask, cov_formant)
-        # A controlled comparison with identical selection rules on both
-        # sides. Keep the existing raw-reference comparison above unchanged.
+            {"unfiltered": {k: fsamp["openphon"][k][fkeep] for k in (1, 2, 3)},
+             "filtered": filtered_sampled}, voiced_mask, cov_formant)
+        # The same selection rule on both sides.
         reference_frequencies = np.column_stack([rf[f"f{k}_hz"] for k in range(1, 6)])
         if any(f"b{k}_hz" not in rf for k in range(1, 6)):
             raise ValueError("Reference bandwidths missing; regenerate references")
         reference_bandwidths = np.column_stack([rf[f"b{k}_hz"] for k in range(1, 6)])
         filtered_reference, reference_slots = formant_evidence.filter_candidates(
-            reference_frequencies, reference_bandwidths, params["formant_max_bandwidth_hz"])
+            reference_frequencies, reference_bandwidths, MAX_BANDWIDTH_HZ)
         matched_reference = {k: gridalign.sample_onto(
             rf["time_s"], filtered_reference[:, k - 1], ftg)[0][fkeep] for k in (1, 2, 3)}
         matched_filter_evidence.add(
-            wav.stem, tier, matched_reference, {"shipped": shipped_sampled},
+            wav.stem, tier, matched_reference, {"filtered": filtered_sampled},
             voiced_mask, cov_formant)
         controls = selection_controls.setdefault(
             tier, {k: formant_evidence.SelectionComparison() for k in (1, 2, 3)})
@@ -647,18 +556,18 @@ def main(argv=None):
                 rf["time_s"], reference_slots[:, k - 1], ftg)[0][fkeep]
             controls[k].add(fsamp["praat"][k][fkeep][voiced_mask],
                             matched_reference[k][voiced_mask],
-                            shipped_sampled[k][voiced_mask], source_slots[voiced_mask], k - 1)
+                            filtered_sampled[k][voiced_mask], source_slots[voiced_mask], k - 1)
         truth_fn = FORMANT_TRUTH.get(wav.stem)
         if truth_fn is not None:
             truth_row = {"stem": wav.stem, "tier": tier}
-            for name, cols in (("raw", gf), ("shipped", sf), ("praat_burg", rf)):
+            for name, cols in (("unfiltered", gf), ("filtered", ff), ("praat_burg", rf)):
                 times = cols["time_s"]
                 interior = ((times >= TRUTH_MARGIN_S)
                             & (times <= times.max() - TRUTH_MARGIN_S))
                 values = np.column_stack([cols[f"f{k}_hz"] for k in range(1, 6)])
                 truth = np.array([truth_fn(t) for t in times[interior]])
                 truth_row[name] = formant_evidence.score_truth(values[interior], truth)
-            displayed_truth.append(truth_row)
+            track_truth.append(truth_row)
         rmse = {}
         per_file_dev = {}
         for k in (1, 2, 3):
@@ -677,8 +586,6 @@ def main(argv=None):
                  rmse[1], rmse[2], rmse[3]))
 
         if args.dump_devs:
-            # Same shape as intertracker_cache/<stem>.json, so the figure
-            # script reads openphon and the established pairs identically.
             (Path(args.dump_devs) / f"{wav.stem}.json").write_text(json.dumps({
                 "stem": wav.stem,
                 "tier": tier,
@@ -697,11 +604,8 @@ def main(argv=None):
         if got_truth and ref_truth:
             truth_rows.append((wav.stem, *got_truth, *ref_truth))
 
-        # Formant error against the synthesis poles, scored on each
-        # tracker's OWN frames: the truth is a function of time, so no
-        # alignment between the two trackers is needed and none is imposed.
-        # This keeps the accuracy figures independent of the grid decisions
-        # that the agreement figures turn on.
+        # On each tracker's own frames: the truth is a function of time and
+        # needs no alignment.
         n_got_cols = sum(1 for k in range(1, 6) if f"f{k}_hz" in gf)
         n_ref_cols = sum(1 for k in range(1, 6) if f"f{k}_hz" in rf)
         ft_got = formant_truth_scores(
@@ -769,9 +673,8 @@ def main(argv=None):
             n = sum(r["n"] for r in rows)
             if not n:
                 return None
-            # RMSE pools exactly from per-file RMSE and counts; the median
-            # does not, so what is pooled here is the frame-weighted mean of
-            # per-file medians and it is named as such in the JSON.
+            # The RMSE pools exactly. The median does not: this is the weighted
+            # mean of the medians by file.
             rmse = math.sqrt(sum(r["rmse_hz"] ** 2 * r["n"] for r in rows) / n)
             return {"n": n, "rmse_hz": rmse,
                     "mean_of_file_median_abs_err_hz":
@@ -802,12 +705,8 @@ def main(argv=None):
 
     def aggregate(a):
         den = max(a["agree_den"], 1)
-        # Raw agreement counts both-unvoiced frames, and on continuous
-        # speech roughly two frames in five are inter-word silence, where
-        # agreement is close to free: a tool that voiced nothing at all
-        # would already score the both-unvoiced share. So report the 2x2
-        # the raw figure hides, the two class-conditional rates, and a
-        # chance-corrected coefficient, and keep raw agreement descriptive.
+        # Raw agreement counts the silence between words, where agreement comes
+        # free. The 2x2 table, the rates by class and kappa show the rest.
         tp = a["both_voiced_n"]                       # both call it voiced
         fp = a["openphon_only"]                       # openphon voiced only
         fn = a["praat_only"]                          # Praat voiced only
@@ -855,8 +754,6 @@ def main(argv=None):
                 passed, rel = val > gate, ">"
             else:
                 passed, rel = val < gate, "<"
-            # A whole-tier exemption is an empty set; a per-metric one names
-            # the metrics it covers.
             counted = not (metrics == set() or (metrics and key in metrics))
             ok &= bool(passed) or not counted
             note = "" if counted else "  (reported, not gated)"
@@ -891,9 +788,8 @@ def main(argv=None):
               f"precision {agg['voiced_precision_pct']:.2f}%, "
               f"kappa {agg['voicing_kappa']:.4f})")
 
-    # Per-corpus rows: diagnostic, never gated. The corpora within a tier
-    # differ in sample rate, task and recording condition, and a pooled
-    # figure cannot say which of them a result comes from.
+    # By corpus, diagnostic: the corpora differ in sampling rate, task and
+    # recording conditions.
     per_corpus = {k: aggregate(v) for k, v in acc.items() if ":" in k}
     for tier, label in (("public", "public tier"),
                         ("real", "secondary spontaneous tier")):
@@ -911,12 +807,13 @@ def main(argv=None):
                   + "".join(f"{agg[f'f{k}_median_dev_hz']:>8.1f}" for k in (1, 2, 3)))
     aggs.update(per_corpus)
 
-    displayed_report = displayed_evidence.report(GATES, REAL_GATES)
-    displayed_report["ground_truth_per_file"] = displayed_truth
-    displayed_report["truth_margin_s"] = TRUTH_MARGIN_S
-    print("\nShipped formants: same-target diagnostics (do not alter raw gates)")
-    for diagnostic in displayed_report["same_target_diagnostics"]:
-        print(f"  {diagnostic['tier']} {diagnostic['slot']} "
+    track_report = track_evidence.report(GATES, REAL_GATES)
+    track_report["ground_truth_per_file"] = track_truth
+    track_report["truth_margin_s"] = TRUTH_MARGIN_S
+    print("\nFormant tracks, unfiltered (gated above) and filtered (diagnostic), "
+          "against the same targets:")
+    for diagnostic in track_report["same_target_diagnostics"]:
+        print(f"  {diagnostic['tier']} {diagnostic['track']} {diagnostic['slot']} "
               f"{diagnostic['metric']}={diagnostic['value']} "
               f"< {diagnostic['threshold']}: "
               f"{'PASS' if diagnostic['passed'] else 'FAIL'}")
@@ -926,17 +823,17 @@ def main(argv=None):
         for tier, controls in selection_controls.items()}
     matched_report["reference_policy"] = (
         "Praat Burg candidates filtered at bandwidth <= 400 Hz before alignment, "
-        "then sorted/compacted exactly as the shipped selection rule. "
+        "then sorted/compacted exactly as openphon's optional filter does. "
         "This controls selection-policy mismatch; it is not ground-truth accuracy.")
-    matched_report["configurations"] = {"shipped": {"max_bandwidth_hz": 400.0},
-                                         "reference": {"max_bandwidth_hz": 400.0}}
+    matched_report["configurations"] = {"filtered": {"max_bandwidth_hz": MAX_BANDWIDTH_HZ},
+                                         "reference": {"max_bandwidth_hz": MAX_BANDWIDTH_HZ}}
     print("\nMatched-filter control: identical 400 Hz selection on both methods")
     for diagnostic in matched_report["same_target_diagnostics"]:
         print(f"  {diagnostic['tier']} {diagnostic['slot']} "
               f"{diagnostic['metric']}={diagnostic['value']} "
               f"< {diagnostic['threshold']}: "
               f"{'PASS' if diagnostic['passed'] else 'FAIL'}")
-    print("\nRESULT (existing raw gates):", "PASS" if ok else "FAIL")
+    print("\nRESULT (gates, unfiltered formants):", "PASS" if ok else "FAIL")
 
     if args.json_out:
         Path(args.json_out).write_text(json.dumps({
@@ -944,6 +841,7 @@ def main(argv=None):
             "unvoiced_cost": params["unvoiced_cost"],
             "operating_point": params,
             "gates": {"synthetic": GATES, "real": REAL_GATES},
+            "gated_formant_track": "unfiltered",
             "match_tol_s": MATCH_TOL_S,
             "coverage": coverage,
             "aggregates": aggs,
@@ -961,11 +859,12 @@ def main(argv=None):
                  "praat_median_dev_hz", "praat_gross_err_pct"), r))
                 for r in truth_rows],
             "formant_ground_truth": {
+                "openphon_track": "unfiltered",
                 "per_file": formant_truth_rows,
                 "pooled": formant_truth_pooled,
                 "margin_s": TRUTH_MARGIN_S,
             },
-            "displayed_formants": displayed_report,
+            "formant_tracks": track_report,
             "matched_filter_control": matched_report,
             "passed": bool(ok),
         }, indent=2, default=float))

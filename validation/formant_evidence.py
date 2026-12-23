@@ -1,18 +1,17 @@
-"""Diagnostic formant scoring that retains displayed slot labels and missingness.
+"""Formant scoring that keeps slot labels and missing values.
 
-Agreement uses paired, finite positive values only; every absent slot remains
-in its own denominator. Truth scoring reports labelled error first, then a
-separate monotone assignment diagnostic. Neither changes release gates.
+Agreement uses pairs of finite positive values; an empty slot stays in the
+denominator. Scores against known poles give the labelled error and, apart,
+that of a monotone assignment.
 """
 
 import numpy as np
 
 
 def filter_candidates(frequencies, bandwidths, max_bandwidth_hz=400.0):
-    """Apply the shipped selection rule to a reference, before frame alignment.
+    """Apply the bandwidth filter to a reference, before frame alignment.
 
-    Returns compact ascending survivors and their original zero-based slots.
-    The latter records renumbering; it does not infer resonance identity.
+    Returns the survivors, ascending, and their original zero-based slots.
     """
     frequencies = np.asarray(frequencies, dtype=float)
     bandwidths = np.asarray(bandwidths, dtype=float)
@@ -51,7 +50,7 @@ def summarize_errors(errors, n_eligible):
 
 
 class SlotAgreement:
-    """Accumulate signed got-minus-reference errors without moving Fk slots."""
+    """Accumulate signed errors, got minus reference, by Fk slot."""
 
     def __init__(self):
         self.errors = []
@@ -74,8 +73,8 @@ class SlotAgreement:
 
     def result(self):
         out = summarize_errors(self.errors, self.n_eligible)
-        # "Missing" in an agreement statistic means an unpaired comparison;
-        # report each method's absence independently to expose that distinction.
+        # "Missing" here is an unpaired comparison; the absences of each method
+        # are given apart.
         out["n_unpaired"] = out.pop("n_missing")
         out["unpaired_pct"] = out.pop("missing_pct")
         for field in ("n_reference_missing", "n_reported_missing", "n_both_missing",
@@ -87,32 +86,32 @@ class SlotAgreement:
 
 
 class SelectionComparison:
-    """Compare selection policies on exactly the same observed frame triples."""
+    """Compares selection rules on the same frames."""
 
     def __init__(self):
         self.n_eligible = self.n_common = self.n_renumbered = 0
-        self.raw = SlotAgreement()
-        self.matched = SlotAgreement()
+        self.unfiltered = SlotAgreement()
+        self.filtered = SlotAgreement()
 
-    def add(self, raw_reference, filtered_reference, reported, source_slots, slot):
-        raw, filtered, got = (np.asarray(v) for v in
-                              (raw_reference, filtered_reference, reported))
-        if not (raw.shape == filtered.shape == got.shape == np.shape(source_slots)):
+    def add(self, unfiltered_reference, filtered_reference, reported, source_slots, slot):
+        unfiltered, filtered, got = (np.asarray(v) for v in
+                                     (unfiltered_reference, filtered_reference, reported))
+        if not (unfiltered.shape == filtered.shape == got.shape == np.shape(source_slots)):
             raise ValueError("Selection comparisons require matching arrays")
-        common = (np.isfinite(raw) & (raw > 0) & np.isfinite(filtered)
+        common = (np.isfinite(unfiltered) & (unfiltered > 0) & np.isfinite(filtered)
                   & (filtered > 0) & np.isfinite(got) & (got > 0))
-        self.n_eligible += len(raw)
+        self.n_eligible += len(unfiltered)
         self.n_common += int(np.sum(common))
         self.n_renumbered += int(np.sum(np.asarray(source_slots)[common] != slot))
-        self.raw.add(raw[common], got[common])
-        self.matched.add(filtered[common], got[common])
+        self.unfiltered.add(unfiltered[common], got[common])
+        self.filtered.add(filtered[common], got[common])
 
     def result(self):
         return {"n_eligible": self.n_eligible, "n_common": self.n_common,
                 "n_excluded_from_common": self.n_eligible - self.n_common,
                 "n_reference_renumbered_on_common": self.n_renumbered,
-                "raw_reference_on_common": self.raw.result(),
-                "matched_reference_on_common": self.matched.result()}
+                "unfiltered_reference_on_common": self.unfiltered.result(),
+                "filtered_reference_on_common": self.filtered.result()}
 
 
 class AgreementEvidence:
@@ -141,31 +140,33 @@ class AgreementEvidence:
         for (tier, name), slots in self.accumulators.items():
             result = {f"F{k}": slot.result() for k, slot in slots.items()}
             aggregate.setdefault(tier, {})[name] = result
-            if name != "shipped" or tier not in ("synth", "public"):
+            if tier not in ("synth", "public"):
                 continue
             for k in (1, 2, 3):
                 metric = "rmse_hz" if tier == "synth" else "median_abs_err_hz"
                 gate_key = f"f{k}_rmse_hz" if tier == "synth" else f"f{k}_median_dev_hz"
                 threshold = (synthetic_gates if tier == "synth" else public_gates)[gate_key]
                 value = result[f"F{k}"][metric]
-                checks.append({"tier": tier, "slot": f"F{k}", "metric": metric,
+                checks.append({"tier": tier, "track": name, "slot": f"F{k}", "metric": metric,
                                "value": value, "threshold": threshold, "relation": "<",
                                "passed": value is not None and value < threshold,
                                "enforced_in_ci": False})
         return {
             "scoring": "Labelled Fk versus the same Praat Fk; no pole reassignment. "
                        "Errors require both slots present; missingness retains all eligible frames.",
-            "configurations": {"raw": {"max_bandwidth_hz": None},
-                               "shipped": {"max_bandwidth_hz": 400.0}},
+            "configurations": {"unfiltered": {"max_bandwidth_hz": None},
+                               "filtered": {"max_bandwidth_hz": 400.0}},
             "aggregates": aggregate, "per_file": self.per_file,
             "same_target_diagnostics": checks,
-            "all_same_targets_passed": all(c["passed"] for c in checks),
+            "all_same_targets_passed": {
+                name: all(c["passed"] for c in checks if c["track"] == name)
+                for name in dict.fromkeys(c["track"] for c in checks)},
             "enforced_in_ci": False,
         }
 
 
 def truth_errors(reported, truth):
-    """Return labelled/assigned samples, preserving original column indices."""
+    """Labelled and assigned samples, with the original column indices."""
     from compare import assign_poles
 
     reported, truth = np.asarray(reported), np.asarray(truth)

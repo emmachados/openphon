@@ -1,4 +1,4 @@
-"""Analytic trajectory, eligibility and missing-value checks before scoring."""
+"""Trajectories, masks and missing values of formant_transitions.py."""
 
 import hashlib
 import json
@@ -190,8 +190,7 @@ class TransitionAudioTests(unittest.TestCase):
         self.assertGreater(float(np.max(np.abs(samples[10000:20000]))), 0.0)
 
     def test_manifest_and_pcm_files_are_deterministic_and_reopen(self):
-        # The synthesis test above exercises the real filter. This one checks
-        # all fixture metadata and PCM serialization without repeating 32 filters.
+        # All metadata and PCM files, without repeating the 32 filters.
         samples = np.array([0.0, 0.3, -0.3, 0.0])
         with tempfile.TemporaryDirectory(prefix="openphon_transition_test_") as temporary:
             output = Path(temporary)

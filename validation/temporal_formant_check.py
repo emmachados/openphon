@@ -1,24 +1,22 @@
-"""Evaluate one fixed temporal selector without changing production selection.
+"""Score the temporal selector by the protocol fixed before its first scoring.
 
-The protocol is written before scoring. Accuracy uses labelled synthesis
-resonances; missing outputs and paired-support errors remain explicit. The
-no-continuity ablation distinguishes the frequency prior from temporal costs.
-An unsuccessful experiment is a valid report, not a CI failure. Missing data,
-changed sources and incomplete coverage are errors.
+The baseline of temporal_formant_protocol.json, "native default 400 Hz
+per-frame selection", is the track with the bandwidth filter, the default at
+the time. A selector that fails still gives a valid report; missing data and
+changed sources are errors.
 """
 
 import argparse
 import hashlib
 import json
 import platform
-import subprocess
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 
-from compare import build_core_binary, read_csv
+from compare import build_core_binary, operating_point, write_tracks
 from formant_evidence import summarize_errors
 import formant_transitions as transitions
 import synthesize
@@ -26,7 +24,8 @@ from temporal_formants import TemporalConfig, select_tracks
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-METHODS = ("native_default", "temporal", "no_continuity")
+BASELINE = "filtered"
+METHODS = ("unfiltered", BASELINE, "temporal", "no_continuity")
 
 
 def sha256(path):
@@ -49,7 +48,7 @@ def summarize_matrix(errors):
 
 
 def coverage_changes(errors):
-    baseline = np.isfinite(errors["native_default"])
+    baseline = np.isfinite(errors[BASELINE])
     candidate = np.isfinite(errors["temporal"])
     return {f"F{k + 1}": {
         "baseline_present_temporal_missing": int(np.sum(baseline[:, k] & ~candidate[:, k])),
@@ -59,12 +58,12 @@ def coverage_changes(errors):
 
 def score_methods(values, truth):
     errors = {method: errors_for(values[method], truth) for method in METHODS}
-    common = np.isfinite(errors["native_default"]) & np.isfinite(errors["temporal"])
+    common = np.isfinite(errors[BASELINE]) & np.isfinite(errors["temporal"])
     return {
         "methods": {method: summarize_matrix(value) for method, value in errors.items()},
         "common_support": {
             method: summarize_matrix(np.where(common, errors[method], np.nan))
-            for method in ("native_default", "temporal")
+            for method in (BASELINE, "temporal")
         },
         "coverage_changes": coverage_changes(errors),
         "_errors": errors,
@@ -78,30 +77,30 @@ def aggregate(cases):
         chosen = [case for case in cases if group in case["groups"]]
         joined = {method: np.concatenate([case["_errors"][method] for case in chosen])
                   for method in METHODS}
-        common = np.isfinite(joined["native_default"]) & np.isfinite(joined["temporal"])
+        common = np.isfinite(joined[BASELINE]) & np.isfinite(joined["temporal"])
         result[group] = {
             "n_recordings": len(chosen),
             "coverage_changes": coverage_changes(joined),
             "methods": {method: summarize_matrix(value) for method, value in joined.items()},
             "common_support": {
                 method: summarize_matrix(np.where(common, joined[method], np.nan))
-                for method in ("native_default", "temporal")
+                for method in (BASELINE, "temporal")
             },
         }
     return result
 
 
 def acceptance(aggregates, protocol):
-    """Apply the declared rule and audit exchanges of covered observations."""
+    """Apply the protocol's rule and count the frames gained and lost."""
     tolerance = protocol["acceptance"]["numerical_tolerance_hz"]
     checks = []
     for group in protocol["acceptance"]["required_groups"]:
         row = aggregates[group]
         for slot in ("F1", "F2", "F3"):
             baseline, candidate = (row["methods"][method][slot]
-                                   for method in ("native_default", "temporal"))
+                                   for method in (BASELINE, "temporal"))
             paired_baseline, paired_candidate = (row["common_support"][method][slot]
-                                                 for method in ("native_default", "temporal"))
+                                                 for method in (BASELINE, "temporal"))
             supported = all(item["n"] > 0 for item in
                             (baseline, candidate, paired_baseline, paired_candidate))
             checks.append({
@@ -116,7 +115,7 @@ def acceptance(aggregates, protocol):
     row = aggregates["transitions"]
     strictly_improved = []
     for slot in ("F1", "F2", "F3"):
-        pairs = [tuple(row[domain][method][slot] for method in ("native_default", "temporal"))
+        pairs = [tuple(row[domain][method][slot] for method in (BASELINE, "temporal"))
                  for domain in ("methods", "common_support")]
         if all(a["n"] and b["n"] and b["rmse_hz"] < a["rmse_hz"] - tolerance
                for a, b in pairs):
@@ -129,7 +128,7 @@ def acceptance(aggregates, protocol):
         aggregates[group]["coverage_changes"][slot]["baseline_present_temporal_missing"] == 0
         for group in protocol["acceptance"]["required_groups"] for slot in ("F1", "F2", "F3"))
     eligible = passed and no_observations_lost
-    return {"passed_synthetic_screen": passed, "checks": checks,
+    return {"baseline": BASELINE, "passed_synthetic_screen": passed, "checks": checks,
             "strictly_improved_transition_slots": strictly_improved,
             "coverage_exchange_audit": {
                 "no_baseline_observations_lost": no_observations_lost,
@@ -146,17 +145,14 @@ def acceptance(aggregates, protocol):
 
 
 def extract(exe, wav, output):
-    tracks = {}
-    for method, extra in (("raw", ["raw"]), ("native_default", [])):
-        subprocess.run([str(exe), str(wav), str(output), *extra], check=True, capture_output=True)
-        tracks[method] = read_csv(output / f"{wav.stem}.formant.csv")
-    raw, default = tracks["raw"], tracks["native_default"]
-    if not np.array_equal(raw["time_s"], default["time_s"]):
+    tracks = {track: write_tracks(exe, wav, output, track) for track in ("unfiltered", "filtered")}
+    unfiltered = tracks["unfiltered"]
+    times = unfiltered["time_s"]
+    if not np.array_equal(times, tracks["filtered"]["time_s"]):
         raise ValueError(f"Native frame grids differ: {wav.name}")
-    times = raw["time_s"]
-    frequency = np.column_stack([raw[f"f{k}_hz"] for k in range(1, 6)])
-    bandwidth = np.column_stack([raw[f"b{k}_hz"] for k in range(1, 6)])
-    values = {"native_default": np.column_stack([default[f"f{k}_hz"] for k in range(1, 4)])}
+    frequency = np.column_stack([unfiltered[f"f{k}_hz"] for k in range(1, 6)])
+    bandwidth = np.column_stack([unfiltered[f"b{k}_hz"] for k in range(1, 6)])
+    values = {track: np.column_stack([cols[f"f{k}_hz"] for k in range(1, 4)]) for track, cols in tracks.items()}
     diagnostics = {}
     for method, weight in (("temporal", 1.0), ("no_continuity", 0.0)):
         result = select_tracks(times, frequency, bandwidth,
@@ -179,9 +175,7 @@ def main():
     hashes = {str(path.relative_to(ROOT)): sha256(path) for path in sources}
     protocol = json.loads((HERE / "temporal_formant_protocol.json").read_text())
     exe = build_core_binary()
-    params = json.loads(subprocess.check_output([str(exe), "--params"], text=True))
-    if params["formant_max_bandwidth_hz"] != 400.0:
-        raise ValueError("The baseline must use the existing 400 Hz default")
+    params = operating_point(exe)
     cases = []
     with tempfile.TemporaryDirectory(prefix="openphon_temporal_") as temporary:
         work = Path(temporary)
@@ -259,7 +253,7 @@ def main():
               "ablation_config": TemporalConfig(transition_weight=0.0).to_dict(),
               "transition_manifest": manifest, "steady_grid_truth_sha256": grid_hash,
               "environment": {"python": platform.python_version(), "numpy": np.__version__,
-                              "platform": platform.platform()},
+                              "platform": f"{platform.system()} {platform.machine()}"},
               "aggregates": summaries, "acceptance": decision, "cases": cases}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")

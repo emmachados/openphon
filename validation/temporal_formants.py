@@ -1,26 +1,13 @@
-"""Offline experimental three-track selection; not a shipped formant estimator.
+"""Selection of three formants over time: an experiment that was not adopted.
 
-The local frequency, relative-bandwidth and octave-transition terms follow the
-published Praat Formant: Track manual, not implementation source:
-https://www.fon.hum.uva.nl/praat/manual/Formant__Track___.html
-The references 550/1650/2750 Hz are its adult-female vowel example. Unit cost
-coefficients are the manual's illustrative values, not claimed Praat defaults.
-This prior is not speaker-neutral and cannot establish resonance identity.
-Continuity cannot resolve a stable wrong candidate that the prior also favours.
-
-This experiment adds explicit missing slots. Each costs 2 per input frame.
-Each observed/missing boundary costs half the largest permitted octave jump,
-so a bounded gap cannot evade that jump more cheaply than a direct transition.
-There is no latent frequency through a gap: reentry pays the other boundary.
-Leading/trailing gaps pay only the boundary they have; the first frame has no
-transition cost. Costs are per input frame, without time-step normalization.
-Pass the full frame grid, including frames with no candidates.
-
-All constants were fixed before scoring data. The sole predeclared ablation
-sets transition_weight=0, also removing missing-boundary costs. No truth,
-speaker labels, synthetic poles, reference tracks or evaluation scores enter
-selection. Parameter tuning is restricted by CONTRIBUTING.md to public
-calibration data; the public evaluation partition must be scored only once.
+The costs of frequency, relative bandwidth and octave transitions follow the
+manual page of Praat's Formant: Track,
+https://www.fon.hum.uva.nl/praat/manual/Formant__Track___.html, with unit
+coefficients and its example for an adult woman, 550, 1650 and 2750 Hz. A
+missing slot costs 2 per frame and each edge of a gap half the largest octave
+jump. Costs are per frame: pass the full grid, with the frames that have no
+candidates. The constants were fixed before any scoring
+(temporal_formant_protocol.json).
 """
 
 import argparse
@@ -47,7 +34,7 @@ MAX_CANDIDATES_PER_FRAME = 8
 
 @dataclass(frozen=True)
 class TemporalConfig:
-    """Fixed experiment, with the native ceiling and declared ablation only."""
+    """The fixed constants; the only ablation is transition_weight=0."""
 
     ceiling_hz: float = 5500.0
     transition_weight: float = 1.0
@@ -118,7 +105,7 @@ def _frame_states(frequency, bandwidth, config):
                 for slot, index in zip(slots, indices):
                     state[slot] = int(index)
                 states.append(tuple(state))
-    # Missing sorts after every source index, including invalid input columns.
+    # Missing sorts after every source index.
     states.sort(key=lambda state: tuple(len(frequency) if i < 0 else i for i in state))
     indices = np.asarray(states, dtype=int)
     present = indices >= 0
@@ -161,17 +148,12 @@ def _missing_runs(present):
 
 
 def select_tracks(times_s, raw_frequency_hz, raw_bandwidth_hz, *, config=None):
-    """Return exact ordered tracks of shape (frames, 3), with NaN missing.
+    """Return ordered tracks of shape (frames, 3), with NaN for missing.
 
-    Input frequency and bandwidth matrices must have the same (frames,
-    candidates) shape. Invalid/out-of-band frequency or invalid bandwidth
-    entries are absent candidates; zero native frequency padding is absent.
-    Input column indices are preserved in the result (-1 means missing).
-    Candidate order may vary between frames. No two observed slots can reuse
-    a candidate or have equal/crossed frequencies within a frame.
-
-    At most C(8+3, 3)=165 states are evaluated per frame. Dynamic programming
-    is exact, O(frames * states squared), with no beam or truth-based pruning.
+    Frequencies and bandwidths have shape (frames, candidates); invalid or
+    out-of-band entries are no candidates. The result keeps the input column of
+    each value, -1 for missing. The dynamic programming is exact, over at most
+    C(8+3, 3) = 165 states per frame.
     """
     config = config or TemporalConfig()
     times = np.asarray(times_s, dtype=float)
@@ -194,9 +176,7 @@ def select_tracks(times_s, raw_frequency_hz, raw_bandwidth_hz, *, config=None):
             frame = _frame_states(f, b, config)
         except ValueError as error:
             raise ValueError(f"Frame {frame_index}: {error}") from error
-        # Retain source indices only; the raw matrices already hold the
-        # frequencies/widths needed by backtracking. Transition arrays are
-        # bounded by one pair of frames, not retained for the recording.
+        # Indices only: the input matrices hold the values for backtracking.
         frames.append(frame[0])
         state_counts.append(len(frame[0]))
         if previous is None:

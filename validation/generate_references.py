@@ -1,16 +1,9 @@
-"""Generate Praat reference tracks for every WAV in wavs/ using parselmouth.
+"""Write Praat's reference tracks for every WAV in wavs/, through parselmouth.
 
-Writes refs/<name>.pitch.csv (time,f0 with 0 = unvoiced) and
-refs/<name>.formant.csv (time,f1..f5 with 0 = missing), using the same
-analysis parameters the openphon core uses by default.
-
-F4 and F5 are written even though no gate reads them. Scoring a formant
-track against known synthesis poles needs every pole the tracker reported,
-not the three it labelled F1 to F3: an LPC fit that is asked for five
-formants below 5500 Hz will place a pole where the signal has none, and
-that pole takes a label from the ones below it. With only three columns the
-resulting error is indistinguishable from an estimation error of several
-hundred Hz.
+refs/<name>.pitch.csv has time and F0 (0 = unvoiced) and
+refs/<name>.formant.csv time and F1 to F5 (0 = missing), at openphon's default
+settings. F4 and F5 serve the scores against known poles, where a spurious pole
+can take the label F3.
 """
 
 import csv
@@ -31,8 +24,7 @@ FORMANT_CEILING = 5500
 WINDOW_LENGTH = 0.025
 PRE_EMPHASIS = 50
 
-# Columns written per formant frame. MAX_FORMANTS poles are estimated, so
-# all of them are reported.
+# Every estimated pole is written.
 N_FORMANT_COLS = MAX_FORMANTS
 
 

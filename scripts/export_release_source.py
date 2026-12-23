@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Copy an explicit public-source selection into a new, history-free directory.
+"""Copy the files chosen for publication into a new directory without history.
 
-Never copy the research repository's .git history or all of validation/.
-The output must be inspected before publishing. No network operations occur.
+The research repository's .git and the rest of validation/ stay out. Inspect
+the output before publishing. No network operations occur.
 """
 
 import argparse
@@ -14,7 +14,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
 TOP_LEVEL = {"README.md", "LICENSE", ".gitignore", "CHANGELOG.md", "CITATION.cff"}
-DOCS = {"GUIDE.md", "PRIVACY.md", "VALIDATION.md", "RELEASE.md", "STORE_LISTING.md", "index.html", "privacy.html"}
+DOCS = {"GUIDE.md", "PRIVACY.md", "PRAAT_GRID.md", "VALIDATION.md", "RELEASE.md", "STORE_LISTING.md", "index.html", "privacy.html"}
 VALIDATION = {
     ".gitignore", "README.md", "compare.py", "gridalign.py", "split.py",
     "synthesize.py", "generate_references.py", "sample_public.py",
@@ -38,6 +38,19 @@ VALIDATION = {
     "release_temporal_formant_check.json",
     "temporal_formant_challenge.py", "test_temporal_formant_challenge.py",
     "release_temporal_formant_challenge.json",
+    "egg_check.py", "egg_corpora.py", "egg_octave.py", "egg_octave_heldout.json",
+    "egg_octave_ptdb.json", "egg_voicing.py", "hillenbrand_files.json",
+    "hillenbrand_formants.py", "laryngograph_pitch.py", "matched_span.py",
+    "period_doubling.py", "pitch_corpora.py", "pulse_methods.py",
+    "pulse_output.patch", "pvqd_selection.json", "shimmer_amplitude.py",
+    "test_compare.py", "test_egg_octave.py", "test_egg_voicing.py",
+    "test_formant_grid.py", "test_gridalign.py", "test_hillenbrand_formants.py",
+    "test_laryngograph_pitch.py", "test_matched_span.py", "test_period_doubling.py",
+    "test_pitch_corpora.py", "test_praat_interop.py", "test_split.py",
+    "test_synthesize.py", "test_voice_quality_check.py", "test_voicing_diagnosis.py",
+    "voicing_diagnosis.py",
+    "reference_position.py", "reference_positions.json", "test_reference_position.py",
+    "heldout_voicing.py", "heldout_voicing.json", "test_heldout_voicing.py",
 }
 EXCLUDED_PARTS = {
     "build", "target", ".dart_tool", ".git", ".gradle", "Pods", "ephemeral",

@@ -1,32 +1,13 @@
-"""Deterministic vowel-like transitions for offline formant-selector tests.
+"""Vowel-like transitions with known poles, for tests of the formant selector.
 
-The design is declared here, independently of tracker outcomes: four constant
-F0 values crossed with two steady endpoints, both directions of a continuous
-glide, both directions of an abrupt change, and both glides with an audio gap.
-Only the eight continuous, gap-free glides are primary transition cases. The
-other 24 files are diagnostic controls. These signals are cascades of known
-time-varying resonators driven by the existing Rosenberg-source primitive;
-they are not a model of natural-speech formant identity or consonants.
+32 signals: four F0 values crossed with two steady vowels, a glide and an
+abrupt change in both directions, and both glides with a gap. The eight
+glides without a gap are the scored transitions; the rest are controls. The
+truth is the synthesis pole at the frame centre. Frames within 60 ms of a gap
+or an abrupt change are not scored, which covers the analysis window and the
+resampling kernel. Missing estimates lower the coverage and are never errors.
 
-Truth is the instantaneous synthesis-pole frequency, evaluated analytically
-at the requested frame centre. It is not the spectral peak of a finite window.
-In particular, a window straddling an abrupt change contains both regimes.
-Abrupt boundaries and gaps therefore do not enter the main accuracy mask.
-Steady controls also retain high-F0 cases where sparse harmonic excitation
-does not identify every resonance: known synthesis parameters do not imply
-that every parameter is recoverable from each window.
-
-All scores preserve the labelled F1/F2/F3 slots. Missing (nonpositive or
-nonfinite) estimates reduce coverage and never become zero-valued errors.
-Use ``labelled_errors`` to pool frame errors, not per-file medians. The fixed
-60 ms guard covers the 25 ms half-window and resampling support of the current
-analysis configuration; other window configurations require another protocol.
-
-Generate WAVs and their manifest with::
-
-    python validation/formant_transitions.py --output /private/tmp/transitions
-
-No tracker is executed and no public audio is used by this module.
+    python validation/formant_transitions.py --output /tmp/transitions
 """
 
 import argparse
@@ -59,11 +40,9 @@ PEAK_AMPLITUDE = 0.3
 
 
 def fixture_specs():
-    """Return the 32 declared fixture dictionaries, in a stable order.
+    """Return the 32 fixture dictionaries, in a stable order.
 
-    WAV paths are ``output_dir / (fixture['stem'] + '.wav')``. Specifications
-    are JSON-compatible and include everything required by ``truth_at`` and
-    the scoring masks; callers do not need a generated WAV to use them.
+    They are JSON-compatible and hold all that ``truth_at`` and the masks need.
     """
     fixtures = []
     cases = (("steady", "a"), ("steady", "b"),
@@ -124,12 +103,10 @@ def _times(times, *, scalar_allowed=False, ordered=False):
 
 
 def truth_at(fixture, times):
-    """Return exact instantaneous synthesis poles at arbitrary times.
+    """Return the synthesis poles at the given times.
 
-    A scalar time returns five frequencies; a one-dimensional time array
-    returns shape (frames, 5). Linear segments include their endpoints; a
-    step takes its new value at the boundary itself. Out-of-file times fail
-    explicitly instead of silently extrapolating.
+    A scalar gives five frequencies, an array shape (frames, 5). A step takes
+    its new value at the boundary. Times outside the file are an error.
     """
     t = _times(times, scalar_allowed=True)
     if np.any(t < 0) or np.any(t > fixture["duration_s"]):
@@ -149,17 +126,12 @@ def truth_at(fixture, times):
 
 
 def region_masks(fixture, times):
-    """Return boolean masks for accuracy, holds, transitions and diagnostics.
+    """Return boolean masks of the frames at ``times``.
 
-    ``accuracy`` uses a common audio interior, removes gaps expanded by the
-    60 ms guard, and removes step boundaries by the same guard. Continuous
-    glide boundaries remain in accuracy, but ``hold`` and ``transition``
-    omit their boundary neighbourhoods. ``boundary`` can be scored separately
-    against instantaneous truth only as a window-boundary diagnostic.
-
-    ``gap`` marks centres in the erased audio interval; ``gap_core`` contracts
-    that interval by the guard to identify wholly silent analysis windows.
-    Gap masks are presence diagnostics, not resonance-accuracy regions.
+    ``accuracy`` leaves out the file's ends, gaps and steps, each with the
+    guard; ``hold`` and ``transition`` also leave out the boundaries of glides,
+    which ``boundary`` marks. ``gap`` marks centres in the erased audio and
+    ``gap_core`` windows wholly inside it.
     """
     t = _times(times, ordered=True)
     guard = fixture["guard_s"]
@@ -196,22 +168,17 @@ def region_masks(fixture, times):
 
 
 def accuracy_mask(fixture, times):
-    """Return the declared common accuracy mask, independent of estimates."""
+    """Return the accuracy mask, independent of the estimates."""
     return region_masks(fixture, times)["accuracy"]
 
 
 def labelled_errors(fixture, times, formants, mask=None):
-    """Return per-labelled-slot finite signed errors and coverage masks.
+    """Return the signed errors and the coverage of F1, F2 and F3.
 
-    ``formants`` must have shape (frames, at least 3), with columns F1, F2,
-    F3 in that order. No nearest-pole reassignment is performed. An explicit
-    boolean ``mask`` replaces the default accuracy mask, so boundary or
-    paired-support diagnostics can use exactly their declared frame set.
-
-    Each F1/F2/F3 entry contains full-length ``eligible_mask`` and
-    ``present_mask`` arrays, and compact ``signed_errors_hz`` in time order.
-    For comparisons on common support, intersect methods' present masks
-    and call this function again with that common mask.
+    ``formants`` has shape (frames, at least 3); no pole is reassigned. A
+    boolean ``mask`` replaces the accuracy mask. Each slot has full-length
+    ``eligible_mask`` and ``present_mask`` arrays and compact
+    ``signed_errors_hz``.
     """
     t = _times(times, ordered=True)
     values = np.asarray(formants, dtype=float)
@@ -236,7 +203,7 @@ def labelled_errors(fixture, times, formants, mask=None):
 
 
 def summarize_errors(signed_errors_hz, n_eligible):
-    """Summarize pooled finite errors with an explicit coverage denominator."""
+    """Summarize pooled errors with their coverage."""
     errors = np.asarray(signed_errors_hz, dtype=float)
     if errors.ndim != 1 or not np.all(np.isfinite(errors)):
         raise ValueError("signed errors must be a finite one-dimensional array")
@@ -266,7 +233,7 @@ def _score_region(fixture, times, formants, mask):
 
 
 def score_fixture(fixture, times, formants):
-    """Return JSON-compatible accuracy/region scores and gap presence counts."""
+    """Return JSON-compatible scores by region and gap counts."""
     regions = region_masks(fixture, times)
     scores = _score_region(fixture, times, formants, regions["accuracy"])
     region_scores = {
@@ -285,7 +252,7 @@ def score_fixture(fixture, times, formants):
 
 
 def synthesize_fixture(fixture):
-    """Synthesize mono float samples with the existing clean-room primitives."""
+    """Synthesize a fixture as mono float samples."""
     sr = fixture["sample_rate_hz"]
     source = synthesize.rosenberg_train(
         fixture["f0_hz"], fixture["duration_s"], sr=sr,
@@ -298,8 +265,8 @@ def synthesize_fixture(fixture):
         if np.all(frequencies == frequencies[0]):
             samples = synthesize.resonator(samples, frequencies[0], bandwidth, sr=sr)
         else:
-            # resonator_glide calls the function at i/sr. Evaluate the same
-            # analytic trajectory once on that grid, then recover its index.
+            # resonator_glide calls the function at i/sr: evaluate the
+            # trajectory once on that grid.
             samples = synthesize.resonator_glide(
                 samples, lambda t, values=frequencies: values[round(t * sr)],
                 bandwidth, sr=sr)
@@ -310,8 +277,7 @@ def synthesize_fixture(fixture):
     if not np.isfinite(peak) or peak <= 0:
         raise ValueError("synthesis did not produce a finite nonzero signal")
     samples = samples / peak * PEAK_AMPLITUDE
-    # Erase output after filtering: this represents missing recorded audio,
-    # not a silent glottal source with a resonator's decaying tail.
+    # Erased after filtering, as audio missing from the recording.
     for start, stop in fixture["dropouts_s"]:
         samples[(times >= start) & (times < stop)] = 0.0
     return samples
@@ -322,7 +288,7 @@ def _sha256(path):
 
 
 def generate_fixtures(output_dir):
-    """Write all 32 PCM16 WAVs plus manifest.json and return the manifest."""
+    """Write the 32 PCM16 WAVs and manifest.json; return the manifest."""
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     fixtures = fixture_specs()

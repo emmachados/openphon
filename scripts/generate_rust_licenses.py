@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Bundle licence texts for the locked Rust dependency graph, across targets.
 
-Build-only and development-only dependency edges are omitted. Conditional
-normal dependencies are retained so the same asset covers all platforms.
-Flutter collects Dart/plugin licences separately.
+Build-only and development-only dependencies are left out. Conditional ones
+stay, because one asset covers all platforms. Flutter collects the Dart and
+plugin licences.
 """
 
 import hashlib

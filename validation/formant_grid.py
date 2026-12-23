@@ -1,34 +1,14 @@
-"""Formant estimation error against known poles, over a vowel grid and an
-F0 sweep.
+"""Formant error against known poles, over a vowel grid and an F0 sweep, after
+Shadle, Nam & Whalen (2016) and Chen, Whalen & Shadle (2019).
 
-Design
-------
-Everything this suite reports about formants on real speech is one method
-against another. Two methods agreeing closely says nothing about either
-one's error: correlated errors look like agreement. The synthetic grid
-built by `synthesize.py --grid` has poles that are known because they are
-the synthesis filter's poles, so error is measurable. It crosses a vowel
-grid with an F0 sweep, following Shadle, Nam & Whalen (2016) for the
-known-target design and Chen, Whalen & Shadle (2019) for the F0 axis: LPC
-fits an envelope to a spectrum sampled at harmonics, so as F0 rises the
-harmonics thin out and the estimate is pulled toward whichever harmonic
-sits nearest the pole.
-
-Each cell is synthesised twice, with four resonances and with five, because
-the standard analysis setting asks for five formants below 5500 Hz. In the
-four-pole condition the analysis has one pole more than the signal has
-resonances, and the spare pole takes a label, shifting every label above
-it. Reporting both conditions separates estimation error from label error,
-which the single figure a formant tracker prints cannot.
-
-Two scorings per method, as in `compare.py`: `labelled`, which compares the
-Fk column with the k-th pole and is what a user reads, and `assigned`,
-which compares each pole with whichever reported pole a monotone assignment
-gives it and is what the method estimated.
+Each cell of synthesize.py --grid has four or five resonances; with four, an
+analysis of five formants has a spare pole, which shifts the labels. As in
+compare.py, `labelled` compares column Fk with the k-th pole and `assigned`
+each pole with the reported one that assign_poles() gives it.
 
 Usage:
-    python synthesize.py --grid
-    python formant_grid.py [--out formant_grid.json]
+  python synthesize.py --grid
+  python formant_grid.py [--out formant_grid.json]
 """
 
 import argparse
@@ -36,7 +16,6 @@ import hashlib
 import platform
 import json
 import math
-import subprocess
 import tempfile
 from pathlib import Path
 
@@ -44,7 +23,7 @@ import numpy as np
 import parselmouth
 from parselmouth.praat import call
 
-from compare import build_core_binary, read_csv
+from compare import build_core_binary, operating_point, write_tracks
 from formant_evidence import truth_errors, summarize_errors
 
 HERE = Path(__file__).parent
@@ -56,8 +35,7 @@ FORMANT_CEILING = 5500.0
 WINDOW_LENGTH = 0.025
 PRE_EMPHASIS = 50.0
 
-# Frames within this margin of an edge are excluded: the fade is there and
-# no analysis window is full.
+# Leaves out the fades and the incomplete windows at the ends.
 MARGIN_S = 0.06
 
 
@@ -83,7 +61,7 @@ def praat_formants(snd, which):
 
 
 def score(t, F, poles):
-    """Score original Fk slots and a separate assignment diagnostic."""
+    """Score the Fk columns and, apart, the assigned poles."""
     interior = (t >= MARGIN_S) & (t <= t.max() - MARGIN_S)
     F = F[interior]
     truth = np.tile(poles, (len(F), 1))
@@ -100,7 +78,7 @@ def score(t, F, poles):
 
 
 def pooled(rows, who, scoring, k):
-    """Pool frame errors exactly, including quantiles and missing slots."""
+    """Pool frame errors, with quantiles and missing slots."""
     cells = [r[who] for r in rows if k in r[who][scoring]]
     if not cells:
         return None
@@ -127,10 +105,8 @@ def main():
 
     exe = build_core_binary()
     outdir = Path(tempfile.mkdtemp(prefix="openphon_grid_"))
-    methods = ["openphon", "openphon_shipped", "praat_burg", "praat_sl", "praat_robust"]
-    params = json.loads(subprocess.check_output([str(exe), "--params"], text=True))
-    if params["formant_max_bandwidth_hz"] != 400.0:
-        raise ValueError("Shipped grid evidence requires the 400 Hz default")
+    methods = ["openphon_unfiltered", "openphon_filtered", "praat_burg", "praat_sl", "praat_robust"]
+    params = operating_point(exe)
 
     rows = []
     for i, cell in enumerate(cells, 1):
@@ -139,19 +115,12 @@ def main():
             raise FileNotFoundError(f"Missing synthesis cell: {wav}")
         poles = [float(x) for x in cell["poles_hz"]]
         snd = parselmouth.Sound(str(wav))
-        subprocess.run([str(exe), str(wav), str(outdir), "raw"],
-                       check=True, capture_output=True)
-        cols = read_csv(outdir / f"{wav.stem}.formant.csv")
-        n_cols = sum(1 for k in range(1, 6) if f"f{k}_hz" in cols)
-        F_op = np.column_stack([cols[f"f{k}_hz"] for k in range(1, n_cols + 1)])
         row = {"stem": cell["stem"], "f0_hz": cell["f0_hz"],
-               "f1_hz": poles[0], "f2_hz": poles[1], "n_poles": len(poles),
-               "openphon": score(cols["time_s"], F_op, poles)}
-        subprocess.run([str(exe), str(wav), str(outdir)],
-                       check=True, capture_output=True)
-        shipped = read_csv(outdir / f"{wav.stem}.formant.csv")
-        F_shipped = np.column_stack([shipped[f"f{k}_hz"] for k in range(1, 6)])
-        row["openphon_shipped"] = score(shipped["time_s"], F_shipped, poles)
+               "f1_hz": poles[0], "f2_hz": poles[1], "n_poles": len(poles)}
+        for track in ("unfiltered", "filtered"):
+            cols = write_tracks(exe, wav, outdir, track)
+            F = np.column_stack([cols[f"f{k}_hz"] for k in range(1, 6)])
+            row[f"openphon_{track}"] = score(cols["time_s"], F, poles)
         for which in ("burg", "sl", "robust"):
             t, F = praat_formants(snd, which)
             row[f"praat_{which}"] = score(t, F, poles)
@@ -166,13 +135,13 @@ def main():
     report = {"n_cells": len(rows), "n_expected_cells": len(cells), "margin_s": MARGIN_S,
               "scoring": "Labelled Fk slots against known poles; assignment is a separate diagnostic. "
                          "Missing slots retain their denominators. Errors and tails use present slots.",
-              "configurations": {"openphon": {"max_bandwidth_hz": None},
-                                 "openphon_shipped": {"max_bandwidth_hz": params["formant_max_bandwidth_hz"]}},
+              "configurations": {"openphon_unfiltered": {"max_bandwidth_hz": None},
+                                 "openphon_filtered": {"max_bandwidth_hz": params["formant_filter_max_bandwidth_hz"]}},
               "source_sha256": {str(p.relative_to(HERE.parent)): hashlib.sha256(p.read_bytes()).hexdigest()
                                 for p in sources},
               "truth_sha256": hashlib.sha256((GRID / "truth.json").read_bytes()).hexdigest(),
               "environment": {"python": platform.python_version(), "numpy": np.__version__,
-                              "parselmouth": parselmouth.__version__, "platform": platform.platform()},
+                              "parselmouth": parselmouth.__version__, "platform": f"{platform.system()} {platform.machine()}"},
               "settings": {"time_step_s": TIME_STEP,
                            "max_formants": MAX_FORMANTS,
                            "formant_ceiling_hz": FORMANT_CEILING,
@@ -207,7 +176,7 @@ def main():
                   [r for r in rows
                    if r["n_poles"] == n_poles and r["f0_hz"] == f0])
 
-    # ------------------------------------------------------------- report
+    # Report
     print(f"\n=== formant grid: {len(rows)} cells ===")
     print("\nlabel shift and unmatched poles (% of frames):")
     for field in ("pct_label_shift", "pct_pole_unmatched"):
@@ -220,26 +189,26 @@ def main():
 
     for scoring in ("labelled", "assigned"):
         print(f"\n{scoring} error, RMSE Hz, by pole count:")
-        print(f"  {'':<14}" + "".join(f"{m:>16}" for m in methods))
+        print(f"  {'':<14}" + "".join(f"{m:>21}" for m in methods))
         for label in ("n_poles=4", "n_poles=5"):
             for k in ("F1", "F2", "F3"):
                 cells_ = report["pooled"].get(label, {})
                 line = "".join(
-                    f"{cells_.get(f'{m}.{scoring}.{k}', {}).get('rmse_hz', float('nan')):>16.1f}"
+                    f"{cells_.get(f'{m}.{scoring}.{k}', {}).get('rmse_hz', float('nan')):>21.1f}"
                     for m in methods)
                 print(f"  {label + ' ' + k:<14}{line}")
 
     print("\nassigned error against F0, RMSE Hz (five-pole condition, the "
           "one whose pole count matches the analysis setting):")
-    print(f"  {'F0':<6}" + "".join(f"{m + ' ' + k:>20}"
-                                   for m in ("praat_burg", "openphon")
+    print(f"  {'F0':<6}" + "".join(f"{m + ' ' + k:>24}"
+                                   for m in ("praat_burg", "openphon_unfiltered")
                                    for k in ("F1", "F2")))
     for f0 in sorted({r["f0_hz"] for r in rows}):
         lab = f"n_poles=5,f0={int(f0)}"
         c = report["pooled"].get(lab, {})
         line = "".join(
-            f"{c.get(f'{m}.assigned.{k}', {}).get('rmse_hz', float('nan')):>20.1f}"
-            for m in ("praat_burg", "openphon") for k in ("F1", "F2"))
+            f"{c.get(f'{m}.assigned.{k}', {}).get('rmse_hz', float('nan')):>24.1f}"
+            for m in ("praat_burg", "openphon_unfiltered") for k in ("F1", "F2"))
         print(f"  {int(f0):<6}{line}")
 
     for row in rows:

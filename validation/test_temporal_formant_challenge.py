@@ -1,4 +1,4 @@
-"""Checks for the additional challenge's evidence, masks and frozen sources."""
+"""Evidence, masks and source checks of temporal_formant_challenge.py."""
 
 import copy
 import unittest
@@ -30,7 +30,7 @@ class DifferenceEvidenceTests(unittest.TestCase):
         truth = np.tile([500, 1500, 2500], (2, 1))
         temporal = truth + [[10, 0, 0], [-10, 0, 0]]
         ablation = truth + [[-10, 0, 0], [10, 0, 0]]
-        scores = score_methods({"native_default": truth, "temporal": temporal,
+        scores = score_methods({"unfiltered": truth, "filtered": truth, "temporal": temporal,
                                 "no_continuity": ablation}, truth)
         self.assertEqual(scores["methods"]["temporal"], scores["methods"]["no_continuity"])
         differences = count_differences(temporal, ablation)
@@ -43,15 +43,15 @@ class DifferenceEvidenceTests(unittest.TestCase):
             default = np.tile([500.0, 1500.0, 2500.0], (n, 1))
             candidate = default.copy()
             candidate[0, 0] += 100
-            methods = {"native_default": default, "temporal": candidate,
+            methods = {"unfiltered": default, "filtered": default, "temporal": candidate,
                        "no_continuity": candidate.copy()}
             cases.append({"groups": ["all"], "_values": {
                 "full_tracks": methods,
                 "eligible_interior": {method: values[1:] for method, values in methods.items()},
             }})
         result = summarize_differences(cases)["all"]
-        full = result["full_tracks"]["temporal_vs_native_default"]
-        interior = result["eligible_interior"]["temporal_vs_native_default"]
+        full = result["full_tracks"]["temporal_vs_filtered"]
+        interior = result["eligible_interior"]["temporal_vs_filtered"]
         self.assertEqual((full["n_frames"], full["n_frames_any_slot_different"]), (6, 2))
         self.assertEqual((interior["n_frames"], interior["n_frames_any_slot_different"]), (4, 0))
         for domain in result.values():
@@ -75,7 +75,7 @@ class FrozenChallengeTests(unittest.TestCase):
         default = truth + 10
         temporal = truth.copy()
         temporal[:, 2] -= 700
-        scored = score_methods({"native_default": default, "temporal": temporal,
+        scored = score_methods({"unfiltered": default, "filtered": default, "temporal": temporal,
                                 "no_continuity": temporal}, truth)
         rows = regression_rows({"high_resonance_control": scored}, 1e-9)
         self.assertEqual(len(rows), 1)
@@ -87,7 +87,7 @@ class FrozenChallengeTests(unittest.TestCase):
         truth = np.tile([500, 1500, 2500], (2, 1))
         temporal = truth.astype(float)
         temporal[:, 2] = np.nan
-        scored = score_methods({"native_default": truth, "temporal": temporal,
+        scored = score_methods({"unfiltered": truth, "filtered": truth, "temporal": temporal,
                                 "no_continuity": temporal}, truth)
         row = regression_rows({"missing": scored}, 1e-9)[0]
         self.assertEqual(row["slot"], "F3")

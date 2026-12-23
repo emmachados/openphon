@@ -1,4 +1,4 @@
-"""Missing or shifted displayed slots must remain visible in diagnostics."""
+"""Missing and shifted slots in formant_evidence.py."""
 
 import unittest
 
@@ -38,8 +38,8 @@ class FormantEvidenceTests(unittest.TestCase):
         self.assertEqual(got['n_common'], 1)
         self.assertEqual(got['n_excluded_from_common'], 3)
         self.assertEqual(got['n_reference_renumbered_on_common'], 1)
-        self.assertEqual(got['raw_reference_on_common']['median_abs_err_hz'], 510)
-        self.assertEqual(got['matched_reference_on_common']['median_abs_err_hz'], 10)
+        self.assertEqual(got['unfiltered_reference_on_common']['median_abs_err_hz'], 510)
+        self.assertEqual(got['filtered_reference_on_common']['median_abs_err_hz'], 10)
 
     def test_absent_slots_are_counted_without_fabricating_zero_hz_errors(self):
         slot = SlotAgreement()
@@ -103,17 +103,18 @@ class FormantEvidenceTests(unittest.TestCase):
         self.assertEqual(got['missing_pct'], 100)
         self.assertIsNone(got['p95_abs_err_hz'])
 
-    def test_shipped_failures_do_not_become_raw_gate_passes(self):
+    def test_failures_of_the_filtered_track_stay_separate(self):
         evidence = AgreementEvidence()
         ref = {k: np.array([500.0 * k]) for k in (1, 2, 3)}
-        shipped = {k: ref[k] + 500 for k in (1, 2, 3)}
-        evidence.add('example', 'public', ref, {'raw': ref, 'shipped': shipped},
+        filtered = {k: ref[k] + 500 for k in (1, 2, 3)}
+        evidence.add('example', 'public', ref, {'unfiltered': ref, 'filtered': filtered},
                      np.array([True]), {})
         report = evidence.report({}, {'f1_median_dev_hz': 15,
                                      'f2_median_dev_hz': 45, 'f3_median_dev_hz': 75})
-        self.assertFalse(report['all_same_targets_passed'])
-        self.assertEqual(report['aggregates']['public']['raw']['F1']['rmse_hz'], 0)
-        self.assertTrue(all(not c['passed'] and not c['enforced_in_ci']
+        self.assertEqual(report['all_same_targets_passed'], {'unfiltered': True, 'filtered': False})
+        self.assertEqual(report['aggregates']['public']['unfiltered']['F1']['rmse_hz'], 0)
+        self.assertEqual(len(report['same_target_diagnostics']), 6)
+        self.assertTrue(all(c['passed'] == (c['track'] == 'unfiltered') and not c['enforced_in_ci']
                             for c in report['same_target_diagnostics']))
 
 

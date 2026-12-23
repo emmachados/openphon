@@ -1,0 +1,796 @@
+{
+ "corpus": "Perceptual Voice Qualities Database (PVQD), version 4",
+ "doi": "10.17632/9dz247gnyb.4",
+ "record": "https://data.mendeley.com/datasets/9dz247gnyb/4",
+ "licence": "CC BY 4.0",
+ "selection_rule": "GRBAS Grade category exactly as the database's grbas_grade_only.xlsx gives it (Normal, Mild, Moderate, Severe; from the mean of all ratings with the database's own thresholds). In each (category, sex) cell, order participants by the SHA-256 of \"pvqd:\" followed by the participant id in lower case without non-alphanumeric characters and keep the first 5; a cell with fewer than 5 contributes all it has. Every file is checked against the SHA-256 that Mendeley Data lists.",
+ "excerpt_rule": "Candidate runs: 20 ms Hann frames every 10 ms, active within 25 dB of the recording's 95th-percentile frame level, runs merged across gaps under 0.15 s, kept from 1.5 s; spectral flux is the median RMS difference in dB between consecutive 50 ms log-power spectra in twenty 250 Hz bands up to 5 kHz. The excerpt is the candidate run of lowest flux, provided it is below 5 dB, less 0.25 s at each end and, if still longer than 3 s, its central 3 s. Frames are copied from the original PCM without resampling or requantization. A recording with no run below 5 dB has no excerpt.",
+ "metadata_sha256": {
+  "Demographics.xlsx": "881b2ad4f25ffdcf47766e54881de87ebb7a75b2c454c31fa4f14238b6df4a6c",
+  "grbas_grade_only.xlsx": "1022a2b8badff026d09d809379f8ab6cf3e43b7dd98eb5a7e48a082acbf237f2"
+ },
+ "recordings": [
+  {
+   "participant": "SJ2015",
+   "file": "SJ2015_ENSS.wav",
+   "original_filename": "SJ2015_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/d07f8b2d-e0da-4785-99f7-1a66ca0ffe2f/file_downloaded",
+   "sha256": "c036e78040c26de059381b12a2d79b8efca43b1298a53a0a8422d5397329886d",
+   "sex": "F",
+   "grbas_G_category": "Normal",
+   "excerpt": {
+    "run_s": [
+     0.99,
+     3.89
+    ],
+    "run_flux_db": 1.667,
+    "start_frame": 54684,
+    "end_frame": 160524,
+    "sample_rate": 44100,
+    "sha256": "7fb26bea3e8948d9fd2fb9bae8f3ca3166085cb28f9b83689098cb27672ae4b2"
+   }
+  },
+  {
+   "participant": "SJ2012",
+   "file": "SJ2012_ENSS.wav",
+   "original_filename": "SJ2012_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/2e1c81fb-f2bc-4a1e-984a-7a7e9a2ed489/file_downloaded",
+   "sha256": "fcea0995b9d503300cb4aa79a8d6ae164cc4d2762a279891bd58b53ad1710ce0",
+   "sex": "F",
+   "grbas_G_category": "Normal",
+   "excerpt": {
+    "run_s": [
+     6.56,
+     10.74
+    ],
+    "run_flux_db": 1.955,
+    "start_frame": 315315,
+    "end_frame": 447615,
+    "sample_rate": 44100,
+    "sha256": "40be47ce656defa9e3ccfc80b0f9aeaa5d2729da54325cb5b92ab1dd535864f8"
+   }
+  },
+  {
+   "participant": "SJ5005",
+   "file": "SJ5005ENSS.wav",
+   "original_filename": "SJ5005ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/5b1cf574-bb87-453a-890c-a4213899e2c2/file_downloaded",
+   "sha256": "58ea8a188e197b66446b267beae99630f6f093dc809ba48c247a6343c5f58846",
+   "sex": "F",
+   "grbas_G_category": "Normal",
+   "excerpt": {
+    "run_s": [
+     1.1,
+     5.71
+    ],
+    "run_flux_db": 2.024,
+    "start_frame": 84011,
+    "end_frame": 216310,
+    "sample_rate": 44100,
+    "sha256": "17a9bb94d2e1006cac868969862796b094f17198e2cd941773b214504ab05507"
+   }
+  },
+  {
+   "participant": "SJ6001",
+   "file": "Sj6001_ENSS.wav",
+   "original_filename": "Sj6001_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/94ed5b36-84d8-4116-910f-8ce82dc9a8ed/file_downloaded",
+   "sha256": "c499bd150d4af796538f1553dc73813e60812305d1c3d50d6274e27a4c8c974e",
+   "sex": "F",
+   "grbas_G_category": "Normal",
+   "excerpt": {
+    "run_s": [
+     0.24,
+     5.74
+    ],
+    "run_flux_db": 2.278,
+    "start_frame": 65709,
+    "end_frame": 198009,
+    "sample_rate": 44100,
+    "sha256": "1970c93a08fa71b341b2c3867c212d018ba2697565d05a9511521a4e725cb19b"
+   }
+  },
+  {
+   "participant": "SJ2006",
+   "file": "SJ2006_ENSS.wav",
+   "original_filename": "SJ2006_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/50117130-ed3e-4020-b438-968972fbecff/file_downloaded",
+   "sha256": "b6441a9f3e1818bdbc16b94166888c65f363810d845c1a4fca3c84bb492273ad",
+   "sex": "F",
+   "grbas_G_category": "Normal",
+   "excerpt": {
+    "run_s": [
+     6.7,
+     12.4
+    ],
+    "run_flux_db": 1.242,
+    "start_frame": 355005,
+    "end_frame": 487305,
+    "sample_rate": 44100,
+    "sha256": "326cb74168f405432c91eedb8303108c750e4d9fd90302fdbead25382e110cc9"
+   }
+  },
+  {
+   "participant": "PT067",
+   "file": "PT067_ENSS.wav",
+   "original_filename": "PT067_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/4121055c-b731-412d-b9d8-c8fedd1beec9/file_downloaded",
+   "sha256": "21dc012866c279af87383d980f07c69c5ec1306a799b05c3dc2a2b0c4fd88f70",
+   "sex": "M",
+   "grbas_G_category": "Normal",
+   "excerpt": {
+    "run_s": [
+     0.12,
+     2.77
+    ],
+    "run_flux_db": 1.972,
+    "start_frame": 9250,
+    "end_frame": 63000,
+    "sample_rate": 25000,
+    "sha256": "d96d882258bfc99d461e32dffc539296b5b18ed93ce5eb31d7d1fbe475d1b344"
+   }
+  },
+  {
+   "participant": "BL14",
+   "file": "BL14_ENSS.wav",
+   "original_filename": "BL14_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/ca40c649-e1d6-48d4-8a92-1044475cce34/file_downloaded",
+   "sha256": "e86b5bced9e9278de2981d6b294eac9e245243d1258f4788758f4008edc917ec",
+   "sex": "M",
+   "grbas_G_category": "Normal",
+   "excerpt": {
+    "run_s": [
+     14.21,
+     16.25
+    ],
+    "run_flux_db": 1.383,
+    "start_frame": 637686,
+    "end_frame": 705600,
+    "sample_rate": 44100,
+    "sha256": "257b2d98569994e15658c7238e11bff5b9409453a91bb0cc812fcd494153ddf4"
+   }
+  },
+  {
+   "participant": "LA90026",
+   "file": "LA90026_ENSS.wav",
+   "original_filename": "LA90026_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/d7a83496-efe3-4c5d-9af5-193fba72f454/file_downloaded",
+   "sha256": "d1aa27d212f273b59526a704c9e76b9659ca694efbdb2523de55c5a27b206c9f",
+   "sex": "M",
+   "grbas_G_category": "Normal",
+   "excerpt": {
+    "run_s": [
+     22.86,
+     25.99
+    ],
+    "run_flux_db": 1.766,
+    "start_frame": 1019151,
+    "end_frame": 1135134,
+    "sample_rate": 44100,
+    "sha256": "99fcdff4e7fd3c1f5aee3feb8c9ff8325f54f73b924338e4626b34a83560f9b0"
+   }
+  },
+  {
+   "participant": "PT023",
+   "file": "PT023ENSS.wav",
+   "original_filename": "PT023ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/7dd8b9a5-9d5b-4a00-9158-49354534815b/file_downloaded",
+   "sha256": "2798c86b86e6beaf821dd4eaa0bf1a5ffe0e26d7894995ce2e7fda78f3d09431",
+   "sex": "M",
+   "grbas_G_category": "Normal",
+   "excerpt": {
+    "run_s": [
+     17.36,
+     20.4
+    ],
+    "run_flux_db": 2.631,
+    "start_frame": 440250,
+    "end_frame": 503750,
+    "sample_rate": 25000,
+    "sha256": "64aecf053060ed8a1f3d75ba3f21dccb289239270245ff639537d78a7e41f58d"
+   }
+  },
+  {
+   "participant": "SJ6002",
+   "file": "Sj6002_ENSS.wav",
+   "original_filename": "Sj6002_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/59381fbb-31b1-47c3-be81-5aef62558ea6/file_downloaded",
+   "sha256": "f399a89d6f635aa93e095cad742f345e391205997552541b32526ea0e20515c6",
+   "sex": "M",
+   "grbas_G_category": "Normal",
+   "excerpt": {
+    "run_s": [
+     6.68,
+     13.01
+    ],
+    "run_flux_db": 1.203,
+    "start_frame": 368014,
+    "end_frame": 500314,
+    "sample_rate": 44100,
+    "sha256": "5c22c045797a23f749e78bde91c870b85c359c026372523bb246f7ae23eb34c5"
+   }
+  },
+  {
+   "participant": "BL20",
+   "file": "BL20_ENSS.wav",
+   "original_filename": "BL20_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/7054f57e-36dc-489e-9017-ad911c01ae30/file_downloaded",
+   "sha256": "95a2f1e3271c42965cf9b7fd7afa537bd7de581280d79bda2d8de52db21858e0",
+   "sex": "F",
+   "grbas_G_category": "Mild",
+   "excerpt": {
+    "run_s": [
+     0.25,
+     4.32
+    ],
+    "run_flux_db": 1.932,
+    "start_frame": 34619,
+    "end_frame": 166918,
+    "sample_rate": 44100,
+    "sha256": "08c0a12a7610915d40be410e9826708647ebf8d9334deaf8cc9975753d842ba3"
+   }
+  },
+  {
+   "participant": "Sj4009",
+   "file": "sj4009_ENSS.wav",
+   "original_filename": "sj4009_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/e0902152-ba42-4895-9faf-1e772d77b4dd/file_downloaded",
+   "sha256": "8666c7f5af18d4818e9beb998ba9eb0e30f9608afab0d921f7e2d9e6e003877b",
+   "sex": "F",
+   "grbas_G_category": "Mild",
+   "excerpt": {
+    "run_s": [
+     1.38,
+     5.57
+    ],
+    "run_flux_db": 2.336,
+    "start_frame": 87098,
+    "end_frame": 219397,
+    "sample_rate": 44100,
+    "sha256": "2ddbde1c003f8e0b1acaddf82c36e50bdfc4e9dc47da33dd054918c7471a05d4"
+   }
+  },
+  {
+   "participant": "PT026",
+   "file": "PT026ENSS.wav",
+   "original_filename": "PT026ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/df8788b2-027f-4dab-a13d-580198d14974/file_downloaded",
+   "sha256": "6c2f6288967aa0d52fe11870122c11a7c7eeafd5196232db83d8b81133688463",
+   "sex": "F",
+   "grbas_G_category": "Mild",
+   "excerpt": {
+    "run_s": [
+     21.43,
+     24.34
+    ],
+    "run_flux_db": 2.382,
+    "start_frame": 542000,
+    "end_frame": 602250,
+    "sample_rate": 25000,
+    "sha256": "4f7379adf28fccb97431f0f859e60546f7c96ecd4caeefac8c6ca119176f1403"
+   }
+  },
+  {
+   "participant": "PT072",
+   "file": "PT072_ENSS.wav",
+   "original_filename": "PT072_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/f167d8bc-cb2b-4158-9cd2-44539311e584/file_downloaded",
+   "sha256": "55f537dacf2d0a4f33ffdeff33a86b44a5c0a7c59a018436c5c8f47f500548c4",
+   "sex": "F",
+   "grbas_G_category": "Mild",
+   "excerpt": {
+    "run_s": [
+     0.11,
+     3.25
+    ],
+    "run_flux_db": 2.56,
+    "start_frame": 9000,
+    "end_frame": 75000,
+    "sample_rate": 25000,
+    "sha256": "38dd11e80e3f211588b3c7fd4e9218a2ad979ce5dc1ba81a6e45f70c37ed79da"
+   }
+  },
+  {
+   "participant": "SJ2010",
+   "file": "SJ2010_ENSS.wav",
+   "original_filename": "SJ2010_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/8b325239-313d-4d52-aecc-08555c66e9e7/file_downloaded",
+   "sha256": "6a1eaa7b6141520fd008f71d2cc8b39b54d0904ccd6483ab348f2d2b183ebd81",
+   "sex": "F",
+   "grbas_G_category": "Mild",
+   "excerpt": {
+    "run_s": [
+     0.56,
+     6.95
+    ],
+    "run_flux_db": 1.522,
+    "start_frame": 99446,
+    "end_frame": 231746,
+    "sample_rate": 44100,
+    "sha256": "1c08ab314da1f1d2ba9d70190a57ea881208af3d31c56a969e0231db9b847aa4"
+   }
+  },
+  {
+   "participant": "LA9010",
+   "file": "LA9010_ENSS.wav",
+   "original_filename": "LA9010_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/e6bb32cf-fc41-415d-84de-c8781400d66b/file_downloaded",
+   "sha256": "88e419893a68b620e7763d13042b0d3f73fbab6bbc9e9210bc343b58b71fbf8c",
+   "sex": "M",
+   "grbas_G_category": "Mild",
+   "excerpt": {
+    "run_s": [
+     5.02,
+     8.3
+    ],
+    "run_flux_db": 2.171,
+    "start_frame": 232407,
+    "end_frame": 355005,
+    "sample_rate": 44100,
+    "sha256": "bc7de99b0a38c2d6318346c17fe9184a63e8d89844507e65e0c786d7506753e4"
+   }
+  },
+  {
+   "participant": "PT039",
+   "file": "PT039_ENSS.wav",
+   "original_filename": "PT039_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/5e1c8926-782b-4dd2-b4e3-55043c73f091/file_downloaded",
+   "sha256": "e67c5e0c0dac128f62d4e5c7d54842eae555313d4b40ddf8a77f0edb1344191b",
+   "sex": "M",
+   "grbas_G_category": "Mild",
+   "excerpt": {
+    "run_s": [
+     27.4,
+     38.11
+    ],
+    "run_flux_db": 2.358,
+    "start_frame": 781375,
+    "end_frame": 856375,
+    "sample_rate": 25000,
+    "sha256": "21bb1172cc2da7779da1c656c1d0b3935392ccea40a99313a62d10e433d1a436"
+   }
+  },
+  {
+   "participant": "PT049",
+   "file": "PT049_ENSS.wav",
+   "original_filename": "PT049_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/0c8a8a2d-0c96-4169-b9be-7c12ada29cde/file_downloaded",
+   "sha256": "dea78781227951f79404f28d040078f0c6c5a9a18addf7e7582d8377c1a8e969",
+   "sex": "M",
+   "grbas_G_category": "Mild",
+   "excerpt": {
+    "run_s": [
+     18.0,
+     21.09
+    ],
+    "run_flux_db": 2.636,
+    "start_frame": 456250,
+    "end_frame": 521000,
+    "sample_rate": 25000,
+    "sha256": "b2fc3f509ed3afaa3f939b2a19ff2ae801c6f5b57689e2cd7070f114b0e5cf41"
+   }
+  },
+  {
+   "participant": "BL01",
+   "file": "BL01_ENSS.wav",
+   "original_filename": "BL01 ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/5183cb8f-77ff-418d-a4cc-e2eca48cb6a5/file_downloaded",
+   "sha256": "c98e50f90453ec26cfe2e61acaf7a166848bfbbb2f4788c6e2f49281cee37e62",
+   "sex": "M",
+   "grbas_G_category": "Mild",
+   "excerpt": {
+    "run_s": [
+     22.44,
+     26.6
+    ],
+    "run_flux_db": 2.408,
+    "start_frame": 1015182,
+    "end_frame": 1147482,
+    "sample_rate": 44100,
+    "sha256": "01d4ae9ddc431766497adcb5fef24123f1fe360c8d54cb185b3c7c934343fff5"
+   }
+  },
+  {
+   "participant": "PT002",
+   "file": "PT002_enss.wav",
+   "original_filename": "PT002_enss.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/f9ed5b5c-ce1f-43e9-a997-6f8f2a638de6/file_downloaded",
+   "sha256": "9383a5da0de16c174b17b3cef078599b535705f9ca9db6c093fecd34aa09ac39",
+   "sex": "M",
+   "grbas_G_category": "Mild",
+   "excerpt": {
+    "run_s": [
+     0.19,
+     3.2
+    ],
+    "run_flux_db": 2.459,
+    "start_frame": 19404,
+    "end_frame": 130095,
+    "sample_rate": 44100,
+    "sha256": "e8eb5d1f1e4a533089d9f809db98069a91e8ff545dae3259810ef6b9f55ba1b0"
+   }
+  },
+  {
+   "participant": "LA7011",
+   "file": "LA7011_ENSS.wav",
+   "original_filename": "LA7011_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/90432f69-0d84-44d7-a7d9-91374789e6d8/file_downloaded",
+   "sha256": "73e6ce3c5b909f290495a9a6764885e44aed8f5ac288232eefb3ba6b57cadae3",
+   "sex": "F",
+   "grbas_G_category": "Moderate",
+   "excerpt": {
+    "run_s": [
+     3.64,
+     5.68
+    ],
+    "run_flux_db": 2.131,
+    "start_frame": 171549,
+    "end_frame": 239463,
+    "sample_rate": 44100,
+    "sha256": "7316447e97453e4aac1418a7aa7c876b06981c9a19a86b79c28a5a05a495661e"
+   }
+  },
+  {
+   "participant": "PT051",
+   "file": "PT051_ENSS.wav",
+   "original_filename": "PT051_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/2e63ae2d-a2c6-4a5e-9350-22d6506ea480/file_downloaded",
+   "sha256": "d1edefc9cc7d101f0beab207d58787f2d60e29d426a5d0bc4381b00ec7f15bf4",
+   "sex": "F",
+   "grbas_G_category": "Moderate",
+   "excerpt": {
+    "run_s": [
+     19.88,
+     21.92
+    ],
+    "run_flux_db": 2.76,
+    "start_frame": 503250,
+    "end_frame": 541750,
+    "sample_rate": 25000,
+    "sha256": "d13bd41edebdff210d551eb4f1a0b997ec6efeade4ed814290d912502b96326c"
+   }
+  },
+  {
+   "participant": "LA7009",
+   "file": "LA7009_ENSS.wav",
+   "original_filename": "LA7009_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/f3073c97-2527-4169-8fb5-c0866349534d/file_downloaded",
+   "sha256": "bcdf8a4fd4c665cc89d8623335ac44789663ed165613c4163def06e5c057e4e5",
+   "sex": "F",
+   "grbas_G_category": "Moderate",
+   "excerpt": {
+    "run_s": [
+     3.13,
+     5.25
+    ],
+    "run_flux_db": 2.154,
+    "start_frame": 149058,
+    "end_frame": 220500,
+    "sample_rate": 44100,
+    "sha256": "acabfec510c75e7cb0ca69707bd48b629ff9239cb86a7569ff73721d46672626"
+   }
+  },
+  {
+   "participant": "PT012",
+   "file": "PT012ENSS.wav",
+   "original_filename": "PT012ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/bb54d551-cf11-4ec4-ae2f-947b6c824ce6/file_downloaded",
+   "sha256": "b0006735b6b22e0bf5ae990e4ccc0f49317e70ace88ae9888c7f2d072ad01eaa",
+   "sex": "F",
+   "grbas_G_category": "Moderate",
+   "excerpt": {
+    "run_s": [
+     11.94,
+     15.27
+    ],
+    "run_flux_db": 2.876,
+    "start_frame": 304750,
+    "end_frame": 375500,
+    "sample_rate": 25000,
+    "sha256": "f781a9e9d57db3af29e545022ac2c5ca3692b8e2122263fa5c6199588d0306be"
+   }
+  },
+  {
+   "participant": "PT057",
+   "file": "PT057_ENSS.wav",
+   "original_filename": "PT057_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/9ea7f0eb-98f6-4739-ad0a-993408c54116/file_downloaded",
+   "sha256": "21c495fd4e0485320bde87b9f6e8f7b952a9ca16237e4e2ddc6d665340e0127a",
+   "sex": "F",
+   "grbas_G_category": "Moderate",
+   "excerpt": {
+    "run_s": [
+     15.56,
+     17.76
+    ],
+    "run_flux_db": 3.206,
+    "start_frame": 395250,
+    "end_frame": 437750,
+    "sample_rate": 25000,
+    "sha256": "13d6960fa73113c85d2ca50a6daee97951b34c75466458986ef0f6a2d536747b"
+   }
+  },
+  {
+   "participant": "PT104",
+   "file": "PT104_ENSS.wav",
+   "original_filename": "PT104_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/0a032234-c13d-4b95-a854-57ef7daa9360/file_downloaded",
+   "sha256": "1671251eb7f8fa21659a4bb45c880e4da1063cd336c1eeb254d6012ae866b1d3",
+   "sex": "M",
+   "grbas_G_category": "Moderate",
+   "excerpt": {
+    "run_s": [
+     0.0,
+     5.32
+    ],
+    "run_flux_db": 2.856,
+    "start_frame": 29000,
+    "end_frame": 104000,
+    "sample_rate": 25000,
+    "sha256": "95042416bc01577543fede89c1e674cb1cf524a6be1814b19180ba24471cbc2c"
+   }
+  },
+  {
+   "participant": "BL12",
+   "file": "BL12_ENSS.wav",
+   "original_filename": "BL12_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/5c968f89-0dbf-45f6-acd4-33f7c739dbab/file_downloaded",
+   "sha256": "985c4c45bb5c4946037046a2a91ff7c93140a1d5a5efb3518cce6782377de9ca",
+   "sex": "M",
+   "grbas_G_category": "Moderate",
+   "excerpt": {
+    "run_s": [
+     9.18,
+     13.3
+    ],
+    "run_flux_db": 2.787,
+    "start_frame": 429534,
+    "end_frame": 561834,
+    "sample_rate": 44100,
+    "sha256": "b5389a995b8be2c37ca658e2f5319b4549afd2899a8f17b1543385756fbd1e12"
+   }
+  },
+  {
+   "participant": "PT106",
+   "file": "PT106_ENSS.wav",
+   "original_filename": "PT106_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/43971a16-a7bd-4896-b70a-1e065469d41e/file_downloaded",
+   "sha256": "dc51b228644c38bf2103e4eb8c4662159ba95a28409faf6b659089b6dfb6f333",
+   "sex": "M",
+   "grbas_G_category": "Moderate",
+   "excerpt": {
+    "run_s": [
+     0.28,
+     3.34
+    ],
+    "run_flux_db": 2.638,
+    "start_frame": 13250,
+    "end_frame": 77250,
+    "sample_rate": 25000,
+    "sha256": "59ef2d511cccc00e3501c34583460b1c23b3540e731820e6cfe39fd407b9fa82"
+   }
+  },
+  {
+   "participant": "PT121",
+   "file": "PT121_ENSS.wav",
+   "original_filename": "PT121_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/db5d013c-58f6-4c48-b2f4-89cd60385b7d/file_downloaded",
+   "sha256": "4f58776ac641ada53cc8ebb71d6e2a678ca965842810c07ee45920e26ca43aa9",
+   "sex": "M",
+   "grbas_G_category": "Moderate",
+   "excerpt": {
+    "run_s": [
+     13.21,
+     16.4
+    ],
+    "run_flux_db": 2.629,
+    "start_frame": 336500,
+    "end_frame": 403750,
+    "sample_rate": 25000,
+    "sha256": "ced97c3fa59eefde31666f74fe1c1100f48d52254dbf9fc4364834fc3693dfe6"
+   }
+  },
+  {
+   "participant": "PT048",
+   "file": "PT048_ENSS.wav",
+   "original_filename": "PT048_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/2cab5d97-2fe1-4682-990a-fb77fdfa438e/file_downloaded",
+   "sha256": "96d3bd4b85954ee5fac1264522dcd8ddcb678fc9edf67054774f4452f1b06f00",
+   "sex": "M",
+   "grbas_G_category": "Moderate",
+   "excerpt": {
+    "run_s": [
+     16.13,
+     18.64
+    ],
+    "run_flux_db": 2.944,
+    "start_frame": 409500,
+    "end_frame": 459750,
+    "sample_rate": 25000,
+    "sha256": "808b0c30f3452381183a07d7fe71b05105ab4cea388bc481e2c54c8124c51f5e"
+   }
+  },
+  {
+   "participant": "PT044",
+   "file": "PT044_ENSS.wav",
+   "original_filename": "PT044_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/c523ebdf-d6d1-4e8d-84be-9219b5dc8f01/file_downloaded",
+   "sha256": "b9940f095f79ac965bae30c6b4bc08cfa30c324f1ff3bdf1dff505d3a74fd030",
+   "sex": "F",
+   "grbas_G_category": "Severe",
+   "excerpt": {
+    "run_s": [
+     21.36,
+     24.24
+    ],
+    "run_flux_db": 2.605,
+    "start_frame": 540250,
+    "end_frame": 599750,
+    "sample_rate": 25000,
+    "sha256": "cfab2311644c20043652657cc0e2655cd086ddb074ea2b385c80c5927380e85a"
+   }
+  },
+  {
+   "participant": "PT120",
+   "file": "PT120_ENSS.wav",
+   "original_filename": "PT120_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/040df25a-6e0f-4c59-b0ee-e2943fd1310c/file_downloaded",
+   "sha256": "ae60ecf493b4b182ed166a56b9231052aceecc82d986e912fca011c4c096731f",
+   "sex": "F",
+   "grbas_G_category": "Severe",
+   "excerpt": {
+    "run_s": [
+     12.86,
+     15.49
+    ],
+    "run_flux_db": 2.828,
+    "start_frame": 327750,
+    "end_frame": 381000,
+    "sample_rate": 25000,
+    "sha256": "166bdb65baa12a2e4aa35ddccd64d74978481d67ec2bf361d03d9a9d22e9b32d"
+   }
+  },
+  {
+   "participant": "PT036",
+   "file": "PT036_ENSS.wav",
+   "original_filename": "PT036_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/7c3f85cd-3d64-4632-b725-42ce9f9042f4/file_downloaded",
+   "sha256": "dbb953229731ba20e3fe65d8c97abb9857e26f31f1be65109fd41bccd3460964",
+   "sex": "F",
+   "grbas_G_category": "Severe",
+   "excerpt": {
+    "run_s": [
+     23.57,
+     27.28
+    ],
+    "run_flux_db": 4.721,
+    "start_frame": 598125,
+    "end_frame": 673125,
+    "sample_rate": 25000,
+    "sha256": "09ca6708dc02eb32a788ad4cb3ab8d29090ff361d37c41a38c03b7d41b4d790f"
+   }
+  },
+  {
+   "participant": "LA5003",
+   "file": "LA5003_ENSS.wav",
+   "original_filename": "LA5003 ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/c0b1e8b5-a038-4b43-8cf0-f65f2bcc1528/file_downloaded",
+   "sha256": "827b70042db1c8e050eedd0593223b2b5705d81024ff5ec5178410b8eb4de874",
+   "sex": "F",
+   "grbas_G_category": "Severe",
+   "excerpt": {
+    "run_s": [
+     4.3,
+     7.5
+    ],
+    "run_flux_db": 2.915,
+    "start_frame": 200655,
+    "end_frame": 319725,
+    "sample_rate": 44100,
+    "sha256": "a4c221bfee495c367f82e1713329abec24cc023f6165cda0b1af2186ed968afa"
+   }
+  },
+  {
+   "participant": "PT058",
+   "file": "PT058_ENSS.wav",
+   "original_filename": "PT058_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/142bb6c2-1003-4c04-8c85-3e99cc6eec02/file_downloaded",
+   "sha256": "d57e3ade0aba367ff8483ee3d53ee32cc49b024756e15a11d7912e81d9803e92",
+   "sex": "F",
+   "grbas_G_category": "Severe",
+   "excerpt": null,
+   "excluded": "no run with flux < 5.0 dB"
+  },
+  {
+   "participant": "PT065",
+   "file": "PT065_ENSS.wav",
+   "original_filename": "PT065_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/4d4df84c-2b74-4308-bb8c-18a6fe102ccf/file_downloaded",
+   "sha256": "445d7d7c09e31672b8ac0e12a00d68633614b91afedad9ccac711334f4063193",
+   "sex": "M",
+   "grbas_G_category": "Severe",
+   "excerpt": {
+    "run_s": [
+     0.11,
+     2.72
+    ],
+    "run_flux_db": 2.805,
+    "start_frame": 9000,
+    "end_frame": 61750,
+    "sample_rate": 25000,
+    "sha256": "23aa1f1c4b8b5783d13e74d81377bac5feaed51bd0eb099178ff931368cebc67"
+   }
+  },
+  {
+   "participant": "PT019",
+   "file": "PT019ENSS.wav",
+   "original_filename": "PT019ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/e83f812d-f4df-4f6c-971d-b264eab2a005/file_downloaded",
+   "sha256": "1bee5a60f839079cb205060d5f533ee68d1f48551d356c1048db861d5fab0ade",
+   "sex": "M",
+   "grbas_G_category": "Severe",
+   "excerpt": {
+    "run_s": [
+     17.33,
+     18.99
+    ],
+    "run_flux_db": 3.681,
+    "start_frame": 439500,
+    "end_frame": 468500,
+    "sample_rate": 25000,
+    "sha256": "0d034bd260d7a179bb7a0330751a89dc8a79438596fa7a50d3c044d1d6ead4b4"
+   }
+  },
+  {
+   "participant": "PT084",
+   "file": "PT084_ENSS.wav",
+   "original_filename": "PT084_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/276712df-2733-4ce1-a538-419cc321fac0/file_downloaded",
+   "sha256": "d19659784c643f852ca1c953dc29087260bef784aaa857fe4c7e0210240c9cc6",
+   "sex": "M",
+   "grbas_G_category": "Severe",
+   "excerpt": null,
+   "excluded": "no run with flux < 5.0 dB"
+  },
+  {
+   "participant": "PT087",
+   "file": "PT087_ENSS.wav",
+   "original_filename": "PT087_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/8c840498-f613-44eb-9801-fdfb5cd19f66/file_downloaded",
+   "sha256": "3975cf5d4bbec2dc2c502d59777af95449fb28e347b03dc227ca4fbaf5e0d261",
+   "sex": "M",
+   "grbas_G_category": "Severe",
+   "excerpt": {
+    "run_s": [
+     0.31,
+     2.71
+    ],
+    "run_flux_db": 2.816,
+    "start_frame": 14000,
+    "end_frame": 61500,
+    "sample_rate": 25000,
+    "sha256": "7f2d1f976b10a5b2b84cc10a6fd4772578f05aa2aab56bc1826183723ddeca1c"
+   }
+  },
+  {
+   "participant": "PT064",
+   "file": "PT064_ENSS.wav",
+   "original_filename": "PT064_ENSS.wav",
+   "url": "https://data.mendeley.com/public-files/datasets/9dz247gnyb/files/56570ed2-cca2-4977-9c5c-0a3ffc91fa9d/file_downloaded",
+   "sha256": "987db78e1e50fef39f25fa81b0491268088f9afb80b6f797b8e658e173c074be",
+   "sex": "M",
+   "grbas_G_category": "Severe",
+   "excerpt": {
+    "run_s": [
+     0.02,
+     6.17
+    ],
+    "run_flux_db": 3.905,
+    "start_frame": 39875,
+    "end_frame": 114875,
+    "sample_rate": 25000,
+    "sha256": "8a70fe59a479da47758eb78610e3242cfd9d3b3464b91731b0c13fc10deb95e2"
+   }
+  }
+ ]
+}

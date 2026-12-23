@@ -1,76 +1,16 @@
-"""Build a *public* real-speech sub-tier that anyone can reproduce.
+"""Select the public real-speech tier from redistributable corpora.
 
-The main real-speech tier (`sample_real.py`) draws on participant recordings
-that cannot be redistributed. That makes the tier unverifiable by a reader:
-they can read the numbers but cannot regenerate them. This script builds a
-parallel tier from corpora that carry redistributable licences, so the
-real-speech gates can be re-run from a clean checkout with no local corpus
-and no data agreement.
+ciempiess_hf (CIEMPIESS Light, CC BY-SA 4.0) and common_voice_hf (Common Voice
+17.0 Spanish, CC0) come from pinned revisions on the Hugging Face hub;
+common_voice and ciempiess read local copies. Speakers are ranked by a hash
+within gender, so a corpus release always gives the same clips. Decoders can
+differ between platforms: fetch_public.py downloads the release benchmark.
 
-Supported sources
------------------
-
-ciempiess_hf   CIEMPIESS Light, Mexican Spanish radio speech, CC BY-SA 4.0,
-               fetched clip by clip from the `ciempiess/ciempiess_light`
-               dataset on the Hugging Face hub (the corpus authors' own
-               account, ungated). Spontaneous broadcast speech at 16 kHz.
-               Extends the tier beyond the Peninsular variety of the private
-               corpora, which is the geographic limitation Section 5.2
-               acknowledges. Selection can use the rows service. Manifest
-               reconstruction reads pinned Parquet shards (about 1.1 GB,
-               cached) to avoid the dynamic filter service.
-
-common_voice_hf
-               The same Common Voice Spanish material, taken from the
-               `fsicoli/common_voice_17_0` mirror at a pinned revision
-               instead of a local copy. The dataset is too large for the
-               rows API, so the split arrives as its published transcript
-               and tarball, cached under `.corpus_cache/` and re-used across
-               runs; only the selected clips are extracted. This is the
-               source continuous integration uses for the Common Voice half,
-               and it is what makes the whole gated tier rebuildable from a
-               network connection.
-
-common_voice   Mozilla Common Voice, Spanish (`es`). Released CC0, i.e.
-               public domain. Crowd-sourced read speech over consumer
-               microphones: noisier and more variable than a laboratory
-               corpus, which is a fair proxy for the recording conditions
-               openphon is actually used in. MP3 source, decoded to WAV.
-               Expects an already-extracted local copy: a directory holding
-               a transcript TSV and a `clips/` directory. Mozilla's own
-               distribution requires accepting the terms in a browser, so
-               this path is deliberately local-only and stays out of CI.
-
-ciempiess     A local CIEMPIESS-style tree (speaker directories of wavs),
-               for anyone who already holds the full corpus.
-
-Determinism
------------
-
-Selection is a fixed BLAKE2b rank over speaker and clip identifiers, never a
-random seed, so selection from the same corpus release yields the same
-clip identifiers. Decoding is a separate source of reproducibility differences. Speakers are ranked *within gender* where the corpus
-reports it, because both corpora are heavily male-skewed and an unstratified
-rank would inherit the skew.
-
-Every selected clip's SHA-256 goes into the manifest. `--from-manifest`
-re-fetches the selected upstream sources and verifies decoded PCM identities.
-Decoder output can differ across platforms, even at the same FFmpeg version.
-The release benchmark therefore uses fetch_public.py to retrieve preserved
-WAV bytes and verify the original file hashes. This script remains available
-for source reconstruction and selecting new tiers; mismatches are errors.
-
-Usage
------
-    python sample_public.py --source ciempiess_hf --speakers 20 --per-speaker 12
-    python sample_public.py --source common_voice --root /path/to/cv-corpus-es \\
-        --tsv test.tsv --speakers 20 --per-speaker 3 --append
-    python sample_public.py --from-manifest wavs/public/manifest.csv   # upstream audit
-    python fetch_public.py   # exact release benchmark used in CI
-
-Then, as for any tier:
-    python generate_references.py
-    python compare.py
+Usage:
+  python sample_public.py --source ciempiess_hf --speakers 20 --per-speaker 12
+  python sample_public.py --source common_voice --root CORPUS \\
+      --tsv test.tsv --speakers 20 --per-speaker 3 --append
+  python sample_public.py --from-manifest wavs/public/manifest.csv
 """
 
 import argparse
@@ -97,12 +37,8 @@ DEST = HERE / "wavs" / "public"
 
 TARGET_RATE = 16000
 
-# Both sub-corpora are resampled to 16 kHz. CIEMPIESS is already there and
-# Common Voice is not, so bringing Common Voice down puts the whole tier on
-# one sample rate and keeps the corpus comparison of the gate table from
-# confounding variety with bandwidth. 16 kHz leaves an 8 kHz Nyquist,
-# comfortably above the 5500 Hz formant ceiling both tools analyse at, so
-# nothing the comparison measures is lost.
+# Both corpora at 16 kHz, which leaves them the same bandwidth, well above the
+# 5500 Hz formant ceiling.
 
 HF_API = "https://datasets-server.huggingface.co"
 HF_FILES = "https://huggingface.co/datasets"
@@ -118,11 +54,8 @@ CIEMPIESS_SHARDS = [
     "e72cc33b7f45d87aa252c6bd207a63e3769373ba05e80983833c5eb15c460f53",
 ]
 
-# Common Voice over the hub. The dataset is too large for the rows API to
-# serve clip by clip (`/splits` answers 501), so the split is taken as the
-# two files the mirror publishes: a 5 MB transcript and a 750 MB tarball of
-# MP3s, both pinned to one revision and cached between runs. Only the
-# selected clips are extracted from the tarball.
+# The rows API does not serve this dataset. The split is a transcript (5 MB)
+# and a tarball of MP3s (750 MB), both cached.
 CV_DATASET = "fsicoli/common_voice_17_0"
 CV_REVISION = "8262c16bf297c87a9cd88c51997c4758ed7a8ba2"
 CV_SPLIT = "test"
@@ -134,11 +67,7 @@ MANIFEST_FIELDS = [
     "source_id", "sample_rate", "duration_s", "sha256", "transcript", "pcm_sha256",
 ]
 
-# Both corpora ship an orthographic transcript with every clip, which is
-# what lets the segmental analysis (disagreement.py --phones) force-align
-# this tier without a recognition step in between. Carrying the transcript
-# in the manifest keeps the alignment reproducible from the committed file
-# alone, and keeps a later run from having to query the hub again.
+# Both corpora have a transcript for every clip, kept in the manifest.
 
 
 def _rank(key):
@@ -171,18 +100,10 @@ def sha256(path):
     return h.hexdigest()
 
 
-# The hub's rows API answers 5xx intermittently under load, on requests it
-# serves correctly moments later. Without a retry a tier rebuild fails on
-# transport noise rather than on anything about the corpus, which in CI is
-# indistinguishable from a real provenance failure. Retries are confined to
-# transient statuses; a 404 or a 401 still fails immediately, because those
-# say the corpus moved and that is exactly what the run should report.
+# The rows API returns transient 5xx under load. A 404 or a 401 fails at once:
+# the corpus has moved.
 _RETRY_STATUS = {408, 425, 429, 500, 502, 503, 504}
-# Measured failure rate on the rows API is around one call in ten, and the
-# failures arrive in bursts rather than independently: a rebuild can meet
-# five consecutive 500s on the same query and then succeed. The retry
-# budget is therefore sized to ride out a bad window of a few minutes
-# rather than to cover independent one-off failures.
+# Failures come in bursts: enough retries for a few minutes.
 _RETRIES = 8
 _MAX_DELAY = 60.0
 
@@ -226,15 +147,10 @@ def _download(url, dest, timeout=180):
     return _with_retry(once, "download")
 
 
-# ------------------------------------------------------- CIEMPIESS over HF --
+# CIEMPIESS over HF
 
 def _ciempiess_revision(asset_url):
-    """The dataset revision is a path segment of the signed asset URL.
-
-    Recording it is what makes the tier pinnable: if the corpus is
-    re-uploaded, the revision changes and the committed SHA-256 checks fail
-    loudly instead of the tier silently becoming different audio.
-    """
+    """The dataset revision, a path segment of the signed asset URL."""
     for part in urllib.parse.urlparse(asset_url).path.split("/"):
         if len(part) == 40 and all(c in "0123456789abcdef" for c in part):
             return part
@@ -251,11 +167,10 @@ def _ciempiess_rows_for(speaker, limit):
 
 
 def collect_ciempiess_hf(args):
-    """Pick clips from CIEMPIESS Light on the hub, stratified by gender.
+    """Pick clips from CIEMPIESS Light on the hub.
 
-    One `/statistics` call returns every speaker_id with its clip count, so
-    the speaker pool is enumerated without downloading the corpus. Speakers
-    are then ranked by hash within each gender and taken alternately.
+    Speakers are ranked by hash within each gender and taken alternately. The
+    pool comes from `/statistics`, without downloading the corpus.
     """
     stats = _get_json(f"{HF_API}/statistics", {
         "dataset": CIEMPIESS_DATASET, "config": CIEMPIESS_CONFIG,
@@ -269,8 +184,7 @@ def collect_ciempiess_hf(args):
         sys.exit("could not enumerate CIEMPIESS speakers from the hub")
 
     eligible = [s for s, n in counts.items() if n >= args.per_speaker]
-    # CIEMPIESS speaker ids carry gender as their first character (F_/M_),
-    # which the row-level `gender` column confirms.
+    # Speaker ids begin with the gender, F_ or M_.
     by_gender = defaultdict(list)
     for s in eligible:
         by_gender["female" if s.startswith("F") else "male"].append(s)
@@ -309,16 +223,13 @@ def collect_ciempiess_hf(args):
     return picks
 
 
-# ------------------------------------------------------------ Common Voice --
+# Common Voice
 
 def collect_common_voice(args):
     """Pick clips from a Common Voice transcript TSV, grouped by client_id.
 
-    `validated.tsv` (clips confirmed by community review) is the default;
-    `--tsv test.tsv` selects from the test split alone, which is what a
-    partial download of the corpus provides. Whichever is used is recorded
-    in the provenance, because the selection is only reproducible relative
-    to the file it drew from.
+    The provenance records the TSV, `validated.tsv` by default, because the
+    selection depends on it.
     """
     root = Path(args.root)
     tsv = root / args.tsv
@@ -335,8 +246,8 @@ def collect_common_voice(args):
                 by_speaker[cid].append(row)
 
     eligible = [s for s, rows in by_speaker.items() if len(rows) >= args.per_speaker]
-    # Common Voice records self-reported gender sparsely; stratify on it
-    # where all of a speaker's clips agree, and pool the rest.
+    # Stratify on the self-reported gender where a speaker's clips agree; pool
+    # the rest.
     def gender_of(rows):
         vals = {(r.get("gender") or "").strip().lower() for r in rows}
         vals.discard("")
@@ -382,15 +293,10 @@ def collect_common_voice(args):
     return picks
 
 
-# ------------------------------------------------- Common Voice over HF --
+# Common Voice over HF
 
 def _cv_cache_files():
-    """Fetch (and keep) the pinned transcript and audio tarball.
-
-    Both are re-fetched only when absent, because the tarball is 750 MB and
-    a sampling run that changed the speaker count should not re-download the
-    corpus to do it.
-    """
+    """Fetch the pinned transcript and audio tarball (750 MB) if absent."""
     CACHE.mkdir(parents=True, exist_ok=True)
     base = f"{HF_FILES}/{CV_DATASET}/resolve/{CV_REVISION}/"
     tsv = CACHE / f"cv17_{CV_LOCALE}_{CV_SPLIT}.tsv"
@@ -409,14 +315,7 @@ def _cv_cache_files():
 
 
 def collect_common_voice_hf(args):
-    """Same selection as `common_voice`, over the mirror's own files.
-
-    This exists so the gated tier is reproducible from a network connection
-    alone. Mozilla's distribution requires accepting terms in a browser, so
-    the previous version of this tier needed a local corpus for its Common
-    Voice half and continuous integration could verify only the CIEMPIESS
-    half of the manifest it was asked to rebuild.
-    """
+    """Like `common_voice`, from the files of a public mirror."""
     tsv, tar = _cv_cache_files()
     member_prefix = f"{CV_LOCALE}_{CV_SPLIT}_0/"
 
@@ -437,7 +336,7 @@ def collect_common_voice_hf(args):
     return picks
 
 
-# ------------------------------------------------- local CIEMPIESS-like tree --
+# Local CIEMPIESS-like tree
 
 def collect_ciempiess(args):
     """Pick wavs from a CIEMPIESS-style tree (speaker directories of wavs)."""
@@ -475,20 +374,14 @@ COLLECTORS = {
     "ciempiess": collect_ciempiess,
 }
 
-# Sources that need no local corpus, only a network connection. Everything
-# in the gated tier has to come from one of these, or the tier stops being
-# reproducible by a reader.
+# Sources that need only a network connection. The gated tier uses no other.
 HUB_SOURCES = {"ciempiess_hf", "common_voice_hf"}
 
 
-# ---------------------------------------------------------------- materialise --
+# Materialise
 
 def _extract_member(tar_path, member, dest, handles={}):
-    """Pull one member out of a cached tarball, keeping the handle open.
-
-    Opening a 750 MB tar once per clip would re-scan it every time; the
-    handle cache makes a 100-clip extraction one pass instead of a hundred.
-    """
+    """Pull one member out of a cached tarball, whose handle stays open."""
     t = handles.get(str(tar_path))
     if t is None:
         t = handles[str(tar_path)] = tarfile.open(tar_path)
@@ -541,7 +434,7 @@ def materialise(picks, dest, rate, work):
 
 
 def _ciempiess_manifest_audio(wanted, dest, work):
-    """Read pinned author-published shards without the dynamic filter API."""
+    """Read the shards that the author published, without the filter API."""
     import pyarrow.parquet as parquet
 
     if any(row["corpus_version"] != CIEMPIESS_REVISION for row in wanted):
@@ -580,10 +473,9 @@ def _ciempiess_manifest_audio(wanted, dest, work):
 
 
 def from_manifest(args, dest, work):
-    """Re-decode pinned upstream sources and verify committed PCM identities.
+    """Decode the pinned sources again and check the manifest's PCM hashes.
 
-    Decoder differences can fail this audit without an upstream source change.
-    Use fetch_public.py for the preserved release benchmark used in CI.
+    A different decoder can also fail the check.
     """
     with open(args.from_manifest, encoding="utf-8", newline="") as f:
         want = list(csv.DictReader(f))
@@ -602,8 +494,7 @@ def from_manifest(args, dest, work):
     ok, bad, missing = _ciempiess_manifest_audio(fetchable, dest, work) if fetchable else (0, [], [])
 
     if cv:
-        # The Common Voice half comes out of the pinned tarball rather than
-        # a rows API, but it is verified against the same committed hashes.
+        # The Common Voice half comes from the pinned tarball.
         _, tar = _cv_cache_files()
         prefix = f"{CV_LOCALE}_{CV_SPLIT}_0/"
         for n, w in enumerate(cv, start=1):
@@ -687,9 +578,7 @@ def main():
 
     manifest = dest / "manifest.csv"
     prov_path = dest / "provenance.json"
-    # The provenance entry describes THIS run, so it has to be built from
-    # this run's rows. Reading it off the merged manifest would attribute
-    # whichever corpus sorts first to every source.
+    # From this run's rows: the merged manifest also holds other sources.
     new_rows = list(rows)
     if args.append and manifest.exists():
         with open(manifest, encoding="utf-8", newline="") as f:
@@ -710,10 +599,8 @@ def main():
     sources = [s for s in sources if s["source"] != args.source]
     sources.append({
         "source": args.source,
-        # For hub sources the dataset id is the reproducible locator. For
-        # local sources it is not: the path is this machine's, so only its
-        # final component is recorded, and --corpus-version carries what a
-        # reader would actually need to obtain the same corpus.
+        # A local path is of no use elsewhere: only its last component is
+        # recorded.
         "dataset": (CIEMPIESS_DATASET if args.source == "ciempiess_hf"
                     else CV_DATASET if args.source == "common_voice_hf"
                     else Path(args.root).name if args.root else None),

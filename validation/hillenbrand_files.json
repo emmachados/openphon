@@ -1,0 +1,228 @@
+{
+ "corpus": "Hillenbrand, Getty, Clark and Wheeler (1995) vowel recordings and measurements",
+ "paper": "J. Acoust. Soc. Am. 97(5), 3099-3111",
+ "site": "https://homepages.wmich.edu/~hillenbr/voweldata.html (no longer resolves)",
+ "licence": "No licence or terms of use was found. The page and the readme state none; the vowdata.dat used opens with \"(c) 1995 James Hillenbrand\" and nothing more. The 2003 captures of bigdata.dat, vowdata.ds and misid.dat opened with \"(c) 1995 James Hillenbrand. This data file is not for public distribution and should not be used without written permission from the author.\"; every capture of those files from 17 September 2006 on (of vowdata.ds from 17 November 2004 on) has the digest of a copy without the notice. Only captures from 2006 onwards are used. The files are fetched for scoring and never redistributed.",
+ "capture_rule": "Fixed on 1 November 2026 before the CDX index was queried. For each file: the Wayback CDX records of its URL with HTTP status 200 and a timestamp of 20060101000000 or later; the most recent of them, fetched raw (id_); its base32 SHA-1 must equal the CDX digest, and a text file whose first ten lines contain \"not for public distribution\" is not used. Runs fetch exactly the URLs below and check their SHA-256.",
+ "files": [
+  {
+   "path": "voweldata/men.zip",
+   "original_url": "https://homepages.wmich.edu/~hillenbr/voweldata/men.zip",
+   "wayback_url": "https://web.archive.org/web/20221010144638id_/https://homepages.wmich.edu/~hillenbr/voweldata/men.zip",
+   "timestamp": "20221010144638",
+   "cdx_digest": "UNOPTLPU4RCEW7FDAODQJIY7ITJH6DKJ",
+   "bytes": 6262970,
+   "sha256": "bafe72aac7b1184fa440f4c14ad10421adb8223571fa7284b729dfde446b90a6",
+   "captures_200": [
+    [
+     "20100615020057",
+     "UNOPTLPU4RCEW7FDAODQJIY7ITJH6DKJ"
+    ],
+    [
+     "20170323222436",
+     "UNOPTLPU4RCEW7FDAODQJIY7ITJH6DKJ"
+    ],
+    [
+     "20220203080318",
+     "UNOPTLPU4RCEW7FDAODQJIY7ITJH6DKJ"
+    ],
+    [
+     "20220203080813",
+     "UNOPTLPU4RCEW7FDAODQJIY7ITJH6DKJ"
+    ],
+    [
+     "20221010144638",
+     "UNOPTLPU4RCEW7FDAODQJIY7ITJH6DKJ"
+    ]
+   ]
+  },
+  {
+   "path": "voweldata/women.zip",
+   "original_url": "https://homepages.wmich.edu/~hillenbr/voweldata/women.zip",
+   "wayback_url": "https://web.archive.org/web/20221010144645id_/https://homepages.wmich.edu/~hillenbr/voweldata/women.zip",
+   "timestamp": "20221010144645",
+   "cdx_digest": "754NZ62P5VUXXCB2GUHVNELQIXOPH25R",
+   "bytes": 7935697,
+   "sha256": "5c81c7e1ace6ef01e997e40a35c5398a3d5391216ba657eafccfdf7889b9b7a6",
+   "captures_200": [
+    [
+     "20100615014535",
+     "754NZ62P5VUXXCB2GUHVNELQIXOPH25R"
+    ],
+    [
+     "20170323222231",
+     "754NZ62P5VUXXCB2GUHVNELQIXOPH25R"
+    ],
+    [
+     "20220203080314",
+     "754NZ62P5VUXXCB2GUHVNELQIXOPH25R"
+    ],
+    [
+     "20220203080749",
+     "754NZ62P5VUXXCB2GUHVNELQIXOPH25R"
+    ],
+    [
+     "20221010144645",
+     "754NZ62P5VUXXCB2GUHVNELQIXOPH25R"
+    ]
+   ]
+  },
+  {
+   "path": "voweldata/kids.zip",
+   "original_url": "https://homepages.wmich.edu/~hillenbr/voweldata/kids.zip",
+   "wayback_url": "https://web.archive.org/web/20221010144652id_/https://homepages.wmich.edu/~hillenbr/voweldata/kids.zip",
+   "timestamp": "20221010144652",
+   "cdx_digest": "6JD4PUO54RZ6LGK2LWKGRCW3LKBKFYC2",
+   "bytes": 7360580,
+   "sha256": "11dcd73679997f689d7ed8f5281fd7ab8bf339036de018bd1c4dc2a5eef1be81",
+   "captures_200": [
+    [
+     "20100615014711",
+     "6JD4PUO54RZ6LGK2LWKGRCW3LKBKFYC2"
+    ],
+    [
+     "20170323224052",
+     "6JD4PUO54RZ6LGK2LWKGRCW3LKBKFYC2"
+    ],
+    [
+     "20220203082211",
+     "6JD4PUO54RZ6LGK2LWKGRCW3LKBKFYC2"
+    ],
+    [
+     "20221010144652",
+     "6JD4PUO54RZ6LGK2LWKGRCW3LKBKFYC2"
+    ]
+   ]
+  },
+  {
+   "path": "voweldata/vowdata.dat",
+   "original_url": "https://homepages.wmich.edu/~hillenbr/voweldata/vowdata.dat",
+   "wayback_url": "https://web.archive.org/web/20221010144659id_/https://homepages.wmich.edu/~hillenbr/voweldata/vowdata.dat",
+   "timestamp": "20221010144659",
+   "cdx_digest": "ESID2E3EFKSVEHLOHGFFRYKWP36WCQHO",
+   "bytes": 136111,
+   "sha256": "05a4a69e2c6b0f444077245b1427d12bc86f8d7a32ae7a4b63f7e06e5712e4b1",
+   "captures_200": [
+    [
+     "20030510195838",
+     "PROX624YAOAN6WWHWTV3OC3SF7B45JQV"
+    ],
+    [
+     "20030808161845",
+     "PROX624YAOAN6WWHWTV3OC3SF7B45JQV"
+    ],
+    [
+     "20040201024333",
+     "PROX624YAOAN6WWHWTV3OC3SF7B45JQV"
+    ],
+    [
+     "20060917233927",
+     "ESID2E3EFKSVEHLOHGFFRYKWP36WCQHO"
+    ],
+    [
+     "20060918223301",
+     "ESID2E3EFKSVEHLOHGFFRYKWP36WCQHO"
+    ],
+    [
+     "20070501151322",
+     "ESID2E3EFKSVEHLOHGFFRYKWP36WCQHO"
+    ],
+    [
+     "20070703102041",
+     "ESID2E3EFKSVEHLOHGFFRYKWP36WCQHO"
+    ],
+    [
+     "20100615020849",
+     "ESID2E3EFKSVEHLOHGFFRYKWP36WCQHO"
+    ],
+    [
+     "20110513100813",
+     "ESID2E3EFKSVEHLOHGFFRYKWP36WCQHO"
+    ],
+    [
+     "20150221135701",
+     "ESID2E3EFKSVEHLOHGFFRYKWP36WCQHO"
+    ],
+    [
+     "20170323223434",
+     "ESID2E3EFKSVEHLOHGFFRYKWP36WCQHO"
+    ],
+    [
+     "20211016144427",
+     "ESID2E3EFKSVEHLOHGFFRYKWP36WCQHO"
+    ],
+    [
+     "20220122193352",
+     "ESID2E3EFKSVEHLOHGFFRYKWP36WCQHO"
+    ],
+    [
+     "20221010144659",
+     "ESID2E3EFKSVEHLOHGFFRYKWP36WCQHO"
+    ]
+   ]
+  },
+  {
+   "path": "voweldata/timedata.dat",
+   "original_url": "https://homepages.wmich.edu/~hillenbr/voweldata/timedata.dat",
+   "wayback_url": "https://web.archive.org/web/20221010144703id_/https://homepages.wmich.edu/~hillenbr/voweldata/timedata.dat",
+   "timestamp": "20221010144703",
+   "cdx_digest": "SJAB4EY7DFUYD7CINRMVKOE4MRTFMGAU",
+   "bytes": 65244,
+   "sha256": "466b3ae1c02d1e8507da6146b1a019a2227646488cab4605c1b00437053bd250",
+   "captures_200": [
+    [
+     "20030808163512",
+     "SJAB4EY7DFUYD7CINRMVKOE4MRTFMGAU"
+    ],
+    [
+     "20031121063555",
+     "SJAB4EY7DFUYD7CINRMVKOE4MRTFMGAU"
+    ],
+    [
+     "20040201024013",
+     "SJAB4EY7DFUYD7CINRMVKOE4MRTFMGAU"
+    ],
+    [
+     "20060917233913",
+     "SJAB4EY7DFUYD7CINRMVKOE4MRTFMGAU"
+    ],
+    [
+     "20060918223314",
+     "SJAB4EY7DFUYD7CINRMVKOE4MRTFMGAU"
+    ],
+    [
+     "20070501152054",
+     "SJAB4EY7DFUYD7CINRMVKOE4MRTFMGAU"
+    ],
+    [
+     "20070703185339",
+     "SJAB4EY7DFUYD7CINRMVKOE4MRTFMGAU"
+    ],
+    [
+     "20100615014033",
+     "SJAB4EY7DFUYD7CINRMVKOE4MRTFMGAU"
+    ],
+    [
+     "20150221135656",
+     "SJAB4EY7DFUYD7CINRMVKOE4MRTFMGAU"
+    ],
+    [
+     "20170323222045",
+     "SJAB4EY7DFUYD7CINRMVKOE4MRTFMGAU"
+    ],
+    [
+     "20211016141802",
+     "SJAB4EY7DFUYD7CINRMVKOE4MRTFMGAU"
+    ],
+    [
+     "20220203144836",
+     "SJAB4EY7DFUYD7CINRMVKOE4MRTFMGAU"
+    ],
+    [
+     "20221010144703",
+     "SJAB4EY7DFUYD7CINRMVKOE4MRTFMGAU"
+    ]
+   ]
+  }
+ ]
+}

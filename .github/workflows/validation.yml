@@ -1,5 +1,5 @@
-# Raw-track Praat agreement gates are enforced. Shipped 400 Hz formant
-# diagnostics and known-pole errors are reported alongside them.
+# The targets for agreement with Praat are enforced on the unfiltered formant
+# track, the default of the app.
 
 name: Validation
 
@@ -8,7 +8,7 @@ permissions:
 
 defaults:
   run:
-    # Preserve Python failures in commands whose output is also saved by tee.
+    # Fail when Python fails, also in commands piped to tee.
     shell: bash
 
 on:
@@ -27,9 +27,7 @@ on:
   workflow_dispatch:
 
 env:
-  # Pinned: the reference tracks must not depend on which Praat the runner
-  # happens to resolve. parselmouth 0.4.7 embeds Praat 6.1.38, the version
-  # docs/VALIDATION.md reports against.
+  # parselmouth 0.4.7 embeds Praat 6.1.38, the version of docs/VALIDATION.md.
   PARSELMOUTH: praat-parselmouth==0.4.7
 
 jobs:
@@ -57,9 +55,9 @@ jobs:
       - name: Install the reference stack
         run: pip install "$PARSELMOUTH" numpy
 
-      - name: Test displayed-slot scoring and missingness
+      - name: Test the validation scripts
         working-directory: validation
-        run: python -m unittest test_formant_evidence test_formant_diagnosis test_root_solver_check test_formant_transitions test_temporal_formants test_temporal_formant_check test_temporal_formant_challenge test_resampling_check
+        run: python -m unittest test_formant_evidence test_formant_diagnosis test_root_solver_check test_formant_transitions test_temporal_formants test_temporal_formant_check test_temporal_formant_challenge test_resampling_check test_gridalign test_compare test_split test_synthesize test_voice_quality_check test_voicing_diagnosis test_formant_grid test_period_doubling test_praat_interop test_matched_span test_pitch_corpora test_laryngograph_pitch test_reference_position test_heldout_voicing test_egg_octave test_egg_voicing test_hillenbrand_formants
 
       - name: Core unit tests
         run: cargo test --release --manifest-path core/Cargo.toml
@@ -98,11 +96,7 @@ jobs:
         working-directory: validation
         run: python spectral_check.py | tee spectral_report.txt
 
-      # The formant-error grid is synthesised, so its ground truth travels
-      # with it and the whole tier is reproducible here. It is reported
-      # with raw and shipped 400 Hz settings. It reports labelled-slot
-      # errors, missingness and separate pole-assignment diagnostics. No
-      # ground-truth threshold has been established for this tier.
+      # Reported only: no target has been set for this tier.
       - name: Formant-error grid against known poles
         working-directory: validation
         run: |
@@ -190,14 +184,14 @@ jobs:
             sed -n '/aggregate (public/,/^$/p' public_run.txt || true
             echo '```'
             echo
-            echo "Raw-track voicing, F0 and formant gates all block."
+            echo "Voicing, F0 and formant gates all block; the formant gates read the unfiltered track."
             echo
-            echo "### Shipped 400 Hz formants"
-            echo "Same-target diagnostics are reported separately and do not change raw gates."
+            echo "### Unfiltered and filtered formants"
+            echo "The track with the optional 400 Hz filter is held against the same targets and does not block."
             echo '```'
-            sed -n '/Shipped formants:/,/RESULT/p' public_run.txt || true
+            sed -n '/^Formant tracks/,/^RESULT/p' public_run.txt || true
             echo '```'
-            echo "The JSON also records each displayed slot's missingness and error tails."
+            echo "The JSON also records each slot's missingness and error tails for both tracks."
             echo "See docs/VALIDATION.md for the scope of these measurements."
           } >> "$GITHUB_STEP_SUMMARY"
 

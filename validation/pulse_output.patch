@@ -1,0 +1,56 @@
+diff --git a/core/examples/voice_report.rs b/core/examples/voice_report.rs
+index af6f80b..1a4a0d9 100644
+--- a/core/examples/voice_report.rs
++++ b/core/examples/voice_report.rs
+@@ -1,10 +1,12 @@
+ //! Emit a voice-quality report as CSV for the validation harness:
+ //! `metric,value` for mean HNR (dB), jitter (local), shimmer (local),
+-//! and period count. Usage: voice_report <file.wav>
++//! and period count. Usage: voice_report <file.wav> [pulses.csv]
++//! With a second path, also write the glottal-pulse times the report is
++//! measured on there, as `train,time_s` rows.
+ use openphon_core::{voice_quality, wav};
+ 
+ fn main() {
+-    let path = std::env::args().nth(1).expect("usage: voice_report <file.wav>");
++    let path = std::env::args().nth(1).expect("usage: voice_report <file.wav> [pulses.csv]");
+     let w = wav::WavData::from_file(&path).expect("read wav");
+     let r = voice_quality::analyze(&w.samples, w.sample_rate, &Default::default());
+     println!("metric,value");
+@@ -15,4 +17,14 @@ fn main() {
+     println!("mean_f0_hz,{}", r.mean_f0_hz.map_or(String::from("nan"), |v| format!("{v:.4}")));
+     println!("sd_f0_hz,{}", r.sd_f0_hz.map_or(String::from("nan"), |v| format!("{v:.4}")));
+     println!("n_periods,{}", r.n_periods);
++    if let Some(out) = std::env::args().nth(2) {
++        let trains = voice_quality::pulse_trains(&w.samples, w.sample_rate, &Default::default());
++        let mut csv = String::from("train,time_s\n");
++        for (k, train) in trains.iter().enumerate() {
++            for t in train {
++                csv.push_str(&format!("{k},{t:.12}\n"));
++            }
++        }
++        std::fs::write(&out, csv).expect("write pulses");
++    }
+ }
+diff --git a/core/src/voice_quality.rs b/core/src/voice_quality.rs
+index b4d5e95..c7c8599 100644
+--- a/core/src/voice_quality.rs
++++ b/core/src/voice_quality.rs
+@@ -505,6 +505,17 @@ pub fn analyze_with_track(
+     }
+ }
+ 
++/// The glottal-pulse times, in seconds, that [`analyze`] measures jitter and
++/// shimmer on: one train per voiced stretch, in time order.
++pub fn pulse_trains(samples: &[f64], sample_rate: u32, params: &F0Params) -> Vec<Vec<f64>> {
++    let f0 = pitch::track_f0(samples, sample_rate, params);
++    let finite = crate::finite_samples(samples);
++    point_process(&finite, sample_rate as f64, &f0)
++        .into_iter()
++        .map(|(t, _)| t)
++        .collect()
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;

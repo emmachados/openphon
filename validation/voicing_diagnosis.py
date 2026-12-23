@@ -1,22 +1,12 @@
-"""Where do openphon and Praat disagree about voicing on the public tier?
+"""Where openphon and Praat disagree about voicing on the public tier.
 
-Classifies every frame of the public recordings (both partition subsets,
-reported separately) as both-voiced, both-unvoiced, openphon-only or
-Praat-only, and describes the disagreeing frames by:
+Classes every frame, by partition subset, as voiced in both programs, in
+neither or in one. Disputed frames are described by their level below the
+loudest frame, the distance to the nearest change of voicing, whether they
+extend a voiced run of the other program, and Praat's pitch strength.
+`--unvoiced-cost` and `--env` describe other settings of the tracker.
 
-- relative level: frame RMS in dB below the recording's loudest frame;
-- boundary distance: frames to the nearest voicing transition in either
-  track (0 = the frame is itself next to a transition);
-- run context: whether an openphon-only frame extends a Praat voiced run
-  or forms an island, and the reverse for Praat-only frames;
-- Praat's own pitch strength at the frame.
-
-Tracks come from the shipped tracker (core example tracks_csv) and from
-parselmouth at the release settings, aligned with gridalign. Nothing here
-changes a parameter; `--unvoiced-cost` and `--env` exist only to let the
-same diagnosis describe a candidate operating point.
-
-    python voicing_diagnosis.py --out voicing_diagnosis.json
+python voicing_diagnosis.py --out voicing_diagnosis.json
 """
 
 import argparse
@@ -87,16 +77,15 @@ def boundary_distance(op_v, pr_v):
     if not len(edges):
         return np.full(n, n)
     idx = np.arange(n)
-    # A transition at i sits between frames i-1 and i: both are distance 0.
+    # A transition at i lies between frames i-1 and i, both at distance 0.
     d_left = np.min(np.abs(idx[:, None] - edges[None, :]), axis=1)
     d_right = np.min(np.abs(idx[:, None] - (edges[None, :] - 1)), axis=1)
     return np.minimum(d_left, d_right)
 
 
 def run_context(only, other_voiced):
-    """For each maximal run of `only` frames: does it touch a voiced frame
-    of the other tracker (extension) or not (island)? Returns per-frame
-    labels and the run lengths."""
+    """Per-frame labels and lengths of the runs of `only`: an extension touches
+    a voiced frame of the other tracker, an island does not."""
     labels = np.array([""] * len(only), dtype=object)
     lengths = []
     i, n = 0, len(only)
@@ -146,7 +135,7 @@ def summarise(frames):
                 round(float(q), 3) for q in np.quantile(strength[m], [.25, .5, .75])
             ] if m.any() else []
         out[c + "_detail"] = d
-    # Level distribution of agreed frames, as the denominator the bins need.
+    # The denominator of the level bins.
     for c in ("both_voiced", "both_unvoiced"):
         m = cls == c
         out[c + "_by_level_db"] = {

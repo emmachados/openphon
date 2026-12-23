@@ -1,4 +1,4 @@
-"""Algorithmic contract checks, not calibration or acoustic accuracy scores."""
+"""The algorithm of temporal_formants.py, without acoustic scores."""
 
 import itertools
 import json
@@ -15,7 +15,7 @@ from temporal_formants import TemporalConfig, select_tracks
 
 
 def exhaustive_cost(frequency, bandwidth, config):
-    """Independent tiny-case enumeration of every admissible joint path."""
+    """Every admissible joint path of a tiny case, by enumeration."""
     choices = []
     for frame in frequency:
         states = []
@@ -109,8 +109,7 @@ class TemporalFormantTests(unittest.TestCase):
         np.testing.assert_array_equal(result.frequencies_hz, frequency)
 
     def test_stable_wrong_candidate_is_not_identifiable_from_continuity(self):
-        # The selector cannot recover an absent resonance. This fixture has no
-        # truth input: it checks that the model does not fabricate frequencies.
+        # The selector must not make up an absent resonance.
         frequency = np.tile([550, 1750, 2750], (5, 1))
         result = select_tracks(np.arange(5) * 0.01, frequency, np.full((5, 3), 50))
         np.testing.assert_array_equal(result.frequencies_hz, frequency)
