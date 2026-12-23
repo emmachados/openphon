@@ -1,42 +1,17 @@
-//! The `measure` subcommand: per-interval and per-point measurement
-//! recipes over an annotation, plus batch mode over a directory.
+//! The `measure` subcommand: one row per interval or point of an annotation,
+//! for one recording or a directory. cli/README.md describes the options.
 //!
-//! The default interval columns are byte-identical to the app's in-app
-//! "Export measurements" CSV, including finite-sample coverage counts.
-//! Unavailable measurements are empty cells; the track commands retain
-//! their raw zero sentinel for unvoiced/missing values.
+//! The default interval columns are those of the app's "Export measurements"
+//! CSV. Missing measurements, and those at times outside the audio, are empty
+//! cells; the track commands print 0.
 //!
-//!   --mid50          aggregate F0/intensity over the middle 50% of each
-//!                    interval only (voweltarget practice: skips the
-//!                    coarticulated edges); duration and the formant
-//!                    midpoint are unaffected
-//!   --contour        append F0 and intensity sampled at 20/50/80% of the
-//!                    interval (rise/fall shape in three points)
-//!   --moments        append spectral moments (CoG, SD, skewness, excess
-//!                    kurtosis; fricative measures) computed over the
-//!                    middle 50% of each interval — always the middle
-//!                    50%, independent of --mid50, because moments of a
-//!                    whole interval are dominated by its edges
-//!   --join TIER      append the label of the interval in TIER containing
-//!                    this interval's midpoint (phone rows carry their word)
-//!   --rel-tier TIER  (point tiers) append the containing interval's label
-//!                    in TIER and the distances from the point to that
-//!                    interval's start/end boundaries (VOT-style measures)
-//!
-//! Batch: when the input is a directory, every *.wav in it with a sibling
-//! TextGrid is measured with the same options; rows gain a leading `file`
-//! column. Files that fail are reported on stderr and skipped.
-//!
-//! Manual pitch corrections: a sibling `<stem>.pitchedits.csv` written by
-//! the app is applied to the F0 track before measuring, and the output
-//! gains a final column counting edited frames (`f0_edited_frames` per
-//! interval, `f0_edited` 0/1 per point). Without such a file the header is
-//! unchanged. Edits made at other pitch settings are an error, because the
-//! app would not apply them either; `--ignore-pitch-edits` measures the
-//! automatic track.
+//! Edits in a sibling `<stem>.pitchedits.csv` are applied before measuring and
+//! add a column with the number of edited frames. Edits made at other pitch
+//! settings are an error, because the app would not apply them.
 
 use openphon_core::{formant, intensity, pitch, pitch_edits, spectral, textgrid, wav};
 use std::fmt::Write as _;
+use std::process::ExitCode;
 
 use crate::{Opts, load_wav, parse_opts};
 
@@ -49,9 +24,15 @@ fn csv_escape(s: &str) -> String {
     }
 }
 
-/// Nearest-frame value lookup; `None` when the track is empty.
+/// Index of the frame nearest `t`; `None` when the track is empty.
 fn nearest_idx(times: &[f64], t: f64) -> Option<usize> {
     (0..times.len()).min_by(|&a, &b| (times[a] - t).abs().total_cmp(&(times[b] - t).abs()))
+}
+
+/// Whether time `t` lies in audio of this duration, to the microsecond that
+/// TextGrid times are rounded to.
+fn in_audio(t: f64, duration_s: f64) -> bool {
+    (-1e-6..=duration_s + 1e-6).contains(&t)
 }
 
 /// Voiced F0 values on frames inside [t0, t1).
@@ -64,12 +45,13 @@ fn voiced_in(f0: &pitch::F0Track, t0: f64, t1: f64) -> Vec<f64> {
         .collect()
 }
 
-/// Finite intensity values on frames inside [t0, t1).
+/// Finite intensity values on frames inside [t0, t1); a frame of digital
+/// silence has no level.
 fn db_in(int: &intensity::IntensityTrack, t0: f64, t1: f64) -> Vec<f64> {
     int.times_s
         .iter()
         .zip(&int.db)
-        .filter(|(t, v)| **t >= t0 && **t < t1 && v.is_finite())
+        .filter(|(t, v)| **t >= t0 && **t < t1 && v.is_finite() && **v > intensity::DB_FLOOR)
         .map(|(_, v)| *v)
         .collect()
 }
@@ -106,8 +88,8 @@ fn positive(value: f64) -> Option<f64> {
     (value.is_finite() && value > 0.0).then_some(value)
 }
 
-/// The interval of `tier` containing time `t` ([xmin, xmax) except the
-/// last interval, which is closed), if any.
+/// The interval of `tier` containing time `t`. Only the last interval includes
+/// its end.
 fn containing_interval(tier: &textgrid::IntervalTier, t: f64) -> Option<&textgrid::Interval> {
     tier.intervals
         .iter()
@@ -155,6 +137,8 @@ struct MeasureConfig {
     join: Option<String>,
     rel_tier: Option<String>,
     pitch_params: pitch::F0Params,
+    intensity_params: intensity::IntensityParams,
+    formant_params: formant::FormantParams,
     ignore_pitch_edits: bool,
 }
 
@@ -183,7 +167,8 @@ impl Measured {
 }
 impl MeasureConfig {
     fn from_opts(opts: &Opts) -> Result<MeasureConfig, String> {
-        let d = pitch::F0Params::default();
+        let pitch_params = crate::pitch_params(opts)?;
+        let time_step_s = pitch_params.time_step_s;
         Ok(MeasureConfig {
             tier: opts.flags.get("tier").cloned(),
             all: opts.has("all"),
@@ -192,11 +177,17 @@ impl MeasureConfig {
             moments: opts.has("moments"),
             join: opts.flags.get("join").cloned(),
             rel_tier: opts.flags.get("rel-tier").cloned(),
-            pitch_params: pitch::F0Params {
-                time_step_s: opts.f64("step", d.time_step_s)?,
-                f0_min_hz: opts.f64("floor", d.f0_min_hz)?,
-                f0_max_hz: opts.f64("ceiling", d.f0_max_hz)?,
-                ..d
+            pitch_params,
+            intensity_params: intensity::IntensityParams {
+                time_step_s,
+                min_pitch_hz: opts.min_pitch()?,
+            },
+            formant_params: formant::FormantParams {
+                time_step_s,
+                max_formants: opts.formant_count("max-formants")?,
+                ceiling_hz: opts.formant_ceiling("formant-ceiling")?,
+                max_bandwidth_hz: crate::bandwidth_limit(opts),
+                ..Default::default()
             },
             ignore_pitch_edits: opts.has("ignore-pitch-edits"),
         })
@@ -246,7 +237,11 @@ impl MeasureConfig {
 }
 
 fn sibling_textgrid(wav_path: &str) -> Option<String> {
-    let base = wav_path.trim_end_matches(".wav").trim_end_matches(".WAV");
+    let n = wav_path.len().saturating_sub(4);
+    let base = match wav_path.get(n..) {
+        Some(ext) if ext.eq_ignore_ascii_case(".wav") => &wav_path[..n],
+        _ => wav_path,
+    };
     for ext in ["TextGrid", "textgrid"] {
         let p = format!("{base}.{ext}");
         if std::path::Path::new(&p).exists() {
@@ -314,8 +309,8 @@ fn measure_file(wav_path: &str, grid_path: &str, cfg: &MeasureConfig) -> Result<
     let tracks = Tracks {
         f0,
         f0_edited,
-        int: intensity::compute(&w.samples, w.sample_rate, &Default::default()),
-        fmn: formant::track_formants(&w.samples, w.sample_rate, &Default::default()),
+        int: intensity::compute(&w.samples, w.sample_rate, &cfg.intensity_params),
+        fmn: formant::track_formants(&w.samples, w.sample_rate, &cfg.formant_params),
     };
 
     let (is_point, rows, edited) = match chosen {
@@ -324,7 +319,7 @@ fn measure_file(wav_path: &str, grid_path: &str, cfg: &MeasureConfig) -> Result<
             (false, rows, edited)
         }
         Chosen::Point(pt) => {
-            let (rows, edited) = point_rows(pt, &tracks, cfg, rel_tier);
+            let (rows, edited) = point_rows(pt, w.duration_s(), &tracks, cfg, rel_tier);
             (true, rows, edited)
         }
     };
@@ -363,7 +358,6 @@ fn interval_rows(
             continue;
         }
         let dur = iv.xmax - iv.xmin;
-        // Aggregation window: whole interval, or its middle 50%.
         let (a0, a1) = if cfg.mid50 {
             (iv.xmin + 0.25 * dur, iv.xmin + 0.75 * dur)
         } else {
@@ -390,6 +384,7 @@ fn interval_rows(
             .frames
             .iter()
             .filter(|f| f.time_s.is_finite() && f.time_s >= iv.xmin && f.time_s < iv.xmax)
+            .filter(|_| in_audio(mid, wav.duration_s()))
             .min_by(|a, b| (a.time_s - mid).abs().total_cmp(&(b.time_s - mid).abs()))
         {
             for (slot, val) in f_mid.iter_mut().zip(&frame.formants_hz) {
@@ -419,6 +414,7 @@ fn interval_rows(
                 let t = iv.xmin + frac * dur;
                 let f = nearest_idx(&tracks.f0.times_s, t)
                     .filter(|&i| tracks.f0.times_s[i] >= iv.xmin && tracks.f0.times_s[i] < iv.xmax)
+                    .filter(|_| in_audio(t, wav.duration_s()))
                     .and_then(|i| positive(tracks.f0.f0_hz[i]));
                 write!(row, ",{}", cell(f)).unwrap();
             }
@@ -428,13 +424,13 @@ fn interval_rows(
                     .filter(|&i| {
                         tracks.int.times_s[i] >= iv.xmin && tracks.int.times_s[i] < iv.xmax
                     })
+                    .filter(|_| in_audio(t, wav.duration_s()))
                     .map(|i| tracks.int.db[i]);
                 write!(row, ",{}", cell(v)).unwrap();
             }
         }
         if cfg.moments {
-            // Always the interval's middle 50%: moments over the whole
-            // interval are dominated by boundary transitions.
+            // The middle 50%: boundary transitions dominate a whole interval.
             let sr = wav.sample_rate as f64;
             let i0 = ((iv.xmin + 0.25 * dur) * sr).round().max(0.0) as usize;
             let i1 = (((iv.xmin + 0.75 * dur) * sr).round() as usize).min(wav.samples.len());
@@ -464,6 +460,7 @@ fn interval_rows(
 
 fn point_rows(
     tier: &textgrid::PointTier,
+    duration_s: f64,
     tracks: &Tracks,
     cfg: &MeasureConfig,
     rel_tier: Option<&textgrid::IntervalTier>,
@@ -474,19 +471,23 @@ fn point_rows(
         if point.mark.is_empty() && !cfg.all {
             continue;
         }
-        let fi = nearest_idx(&tracks.f0.times_s, point.time);
+        let inside = in_audio(point.time, duration_s);
+        let fi = nearest_idx(&tracks.f0.times_s, point.time).filter(|_| inside);
         let f = fi.and_then(|i| positive(tracks.f0.f0_hz[i]));
         edited.push(match (&tracks.f0_edited, fi) {
             (Some(mask), Some(i)) => usize::from(mask[i]),
             _ => 0,
         });
-        let db = nearest_idx(&tracks.int.times_s, point.time).map(|i| tracks.int.db[i]);
+        let db = nearest_idx(&tracks.int.times_s, point.time)
+            .filter(|_| inside)
+            .map(|i| tracks.int.db[i]);
         let mut fs = [None; 3];
-        if let Some(frame) = tracks.fmn.frames.iter().min_by(|a, b| {
+        let nearest = tracks.fmn.frames.iter().min_by(|a, b| {
             (a.time_s - point.time)
                 .abs()
                 .total_cmp(&(b.time_s - point.time).abs())
-        }) {
+        });
+        if let Some(frame) = nearest.filter(|_| inside) {
             for (slot, val) in fs.iter_mut().zip(&frame.formants_hz) {
                 *slot = positive(*val);
             }
@@ -512,8 +513,7 @@ fn point_rows(
                     iv.xmax - point.time
                 )
                 .unwrap(),
-                // No containing interval: label and distances stay empty
-                // (0.0 would read as a legitimate zero distance).
+                // Distances stay empty: 0.0 would read as a distance.
                 None => row.push_str(",,,"),
             }
         }
@@ -522,13 +522,25 @@ fn point_rows(
     (rows, edited)
 }
 
-pub fn measure_cmd(args: &[String]) -> Result<(), String> {
+pub fn measure_cmd(args: &[String]) -> Result<ExitCode, String> {
     let opts = parse_opts(
         args,
         &[
-            "out", "textgrid", "tier", "step", "floor", "ceiling", "join", "rel-tier",
+            "out",
+            "textgrid",
+            "tier",
+            "step",
+            "floor",
+            "ceiling",
+            "formant-ceiling",
+            "max-formants",
+            "min-pitch",
+            "join",
+            "rel-tier",
         ],
-        &["all", "mid50", "contour", "moments", "ignore-pitch-edits"],
+        &[
+            "all", "mid50", "contour", "moments", "ignore-pitch-edits", "bandwidth-filter",
+        ],
     )?;
     let cfg = MeasureConfig::from_opts(&opts)?;
 
@@ -543,6 +555,8 @@ pub fn measure_cmd(args: &[String]) -> Result<(), String> {
             opts.file
         ))?,
     };
+    opts.protect(&grid_path)?;
+    opts.protect(&pitch_edits::sidecar_path(&opts.file))?;
     let m = measure_file(&opts.file, &grid_path, &cfg)?;
     let with_column = m.edited.is_some();
     let mut csv = cfg.header(m.is_point, with_column);
@@ -551,14 +565,14 @@ pub fn measure_cmd(args: &[String]) -> Result<(), String> {
         csv.push_str(&r);
         csv.push('\n');
     }
-    opts.emit(&csv)
+    opts.emit(&csv)?;
+    Ok(ExitCode::SUCCESS)
 }
 
-/// Every *.wav in the directory with a sibling TextGrid, measured with the
-/// same options; rows gain a leading `file` column. `--textgrid` makes no
-/// sense here and is rejected; failures are reported and skipped so one
-/// bad file never loses a whole corpus run.
-fn batch(opts: &Opts, cfg: &MeasureConfig) -> Result<(), String> {
+/// Measures every *.wav in the directory that has a sibling TextGrid, with a
+/// leading `file` column. Files that fail are reported and skipped, and the
+/// exit status is then 2.
+fn batch(opts: &Opts, cfg: &MeasureConfig) -> Result<ExitCode, String> {
     if opts.flags.contains_key("textgrid") {
         return Err("--textgrid cannot be combined with a directory input".into());
     }
@@ -573,9 +587,18 @@ fn batch(opts: &Opts, cfg: &MeasureConfig) -> Result<(), String> {
         })
         .collect();
     wavs.sort();
+    for wav in &wavs {
+        let wav = wav.to_string_lossy();
+        opts.protect(&wav)?;
+        opts.protect(&pitch_edits::sidecar_path(&wav))?;
+        if let Some(grid) = sibling_textgrid(&wav) {
+            opts.protect(&grid)?;
+        }
+    }
 
     let mut kind: Option<bool> = None;
     let mut results: Vec<(String, Measured)> = Vec::new();
+    let mut skipped: Vec<String> = Vec::new();
     for wav_path in &wavs {
         let wav_str = wav_path.to_string_lossy().to_string();
         let Some(grid_path) = sibling_textgrid(&wav_str) else {
@@ -594,16 +617,30 @@ fn batch(opts: &Opts, cfg: &MeasureConfig) -> Result<(), String> {
                             "skipping {name}: its tier kind produces different \
                              columns than earlier files"
                         );
+                        skipped.push(name);
                         continue;
                     }
                     Some(_) => {}
                 }
                 results.push((name, m));
             }
-            Err(e) => eprintln!("skipping {name}: {e}"),
+            Err(e) => {
+                eprintln!("skipping {name}: {e}");
+                skipped.push(name);
+            }
         }
     }
-    let is_point = kind.ok_or("no WAV with a sibling TextGrid found in the directory")?;
+    let is_point = kind.ok_or_else(|| {
+        if skipped.is_empty() {
+            "no WAV with a sibling TextGrid found in the directory".to_string()
+        } else {
+            format!(
+                "none of the {} annotated file(s) could be measured: {}",
+                skipped.len(),
+                skipped.join(", ")
+            )
+        }
+    })?;
     let with_column = results.iter().any(|(_, m)| m.edited.is_some());
     let mut csv = format!("file,{}\n", cfg.header(is_point, with_column));
     let measured = results.len();
@@ -613,7 +650,12 @@ fn batch(opts: &Opts, cfg: &MeasureConfig) -> Result<(), String> {
         }
     }
     eprintln!("measured {measured} file(s)");
-    opts.emit(&csv)
+    opts.emit(&csv)?;
+    if skipped.is_empty() {
+        return Ok(ExitCode::SUCCESS);
+    }
+    eprintln!("skipped {} file(s): {}", skipped.len(), skipped.join(", "));
+    Ok(ExitCode::from(2))
 }
 
 #[cfg(test)]
@@ -679,6 +721,8 @@ mod tests {
             join: None,
             rel_tier: None,
             pitch_params: Default::default(),
+            intensity_params: Default::default(),
+            formant_params: Default::default(),
             ignore_pitch_edits: false,
         };
         assert_eq!(
@@ -769,6 +813,8 @@ mod tests {
             join: None,
             rel_tier: None,
             pitch_params: Default::default(),
+            intensity_params: Default::default(),
+            formant_params: Default::default(),
             ignore_pitch_edits: false,
         }
     }
@@ -833,7 +879,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_point_and_contour_values_are_blank_but_zero_db_is_retained() {
+    fn missing_values_are_blank_and_zero_db_is_kept() {
         let tracks = Tracks {
             f0: pitch::F0Track {
                 times_s: vec![0.2],
@@ -855,7 +901,7 @@ mod tests {
                 mark: "a".into(),
             }],
         };
-        let (rows, _) = point_rows(&points, &tracks, &config(), None);
+        let (rows, _) = point_rows(&points, 1.0, &tracks, &config(), None);
         assert_eq!(rows, vec!["points,a,0.200000,,0.000,,,"]);
         let cfg = MeasureConfig {
             contour: true,
@@ -883,5 +929,438 @@ mod tests {
             csv_escape("first\n\nsecond, \"quoted\"\rline"),
             "\"first\n\nsecond, \"\"quoted\"\"\rline\""
         );
+    }
+
+    fn tracks(times: Vec<f64>, f0_hz: Vec<f64>, db: Vec<f64>) -> Tracks {
+        Tracks {
+            f0: pitch::F0Track {
+                times_s: times.clone(),
+                f0_hz,
+            },
+            f0_edited: None,
+            int: intensity::IntensityTrack { times_s: times, db },
+            fmn: formant::FormantTrack { frames: vec![] },
+        }
+    }
+
+    fn interval_tier(name: &str, xmax: f64, intervals: &[(f64, f64, &str)]) -> IntervalTier {
+        IntervalTier {
+            name: name.into(),
+            xmin: 0.0,
+            xmax,
+            intervals: intervals
+                .iter()
+                .map(|&(xmin, xmax, text)| Interval {
+                    xmin,
+                    xmax,
+                    text: text.into(),
+                })
+                .collect(),
+        }
+    }
+
+    fn silent(sample_rate: u32, n: usize) -> wav::WavData {
+        wav::WavData {
+            sample_rate,
+            channels: 1,
+            samples: vec![0.0; n],
+        }
+    }
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("openphon-measure-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn csv_escape_quotes_only_labels_that_need_it() {
+        assert_eq!(csv_escape("casa"), "casa");
+        assert_eq!(csv_escape("ñandú ˈa"), "ñandú ˈa");
+        assert_eq!(csv_escape("a,b"), "\"a,b\"");
+        assert_eq!(csv_escape("say \"hi\""), "\"say \"\"hi\"\"\"");
+        assert_eq!(csv_escape(""), "");
+    }
+
+    #[test]
+    fn cells_blank_missing_and_non_finite_values() {
+        assert_eq!(cell(None), "");
+        assert_eq!(cell(Some(f64::NAN)), "");
+        assert_eq!(cell(Some(f64::INFINITY)), "");
+        assert_eq!(cell(Some(-300.0)), "-300.000");
+        assert_eq!(cell(Some(0.0)), "0.000");
+        assert_eq!(cell(Some(1.23456)), "1.235");
+        assert_eq!(positive(0.0), None);
+        assert_eq!(positive(-5.0), None);
+        assert_eq!(positive(f64::NAN), None);
+        assert_eq!(positive(f64::INFINITY), None);
+        assert_eq!(positive(212.5), Some(212.5));
+    }
+
+    #[test]
+    fn frame_selection_is_half_open() {
+        let t = tracks(
+            vec![0.1, 0.2, f64::NAN, 0.3],
+            vec![100.0, 0.0, 150.0, 200.0],
+            vec![60.0, f64::NEG_INFINITY, 70.0, 80.0],
+        );
+        // 0.2 s is unvoiced, NaN is no time, and 0.3 s is the excluded end.
+        assert_eq!(voiced_in(&t.f0, 0.1, 0.3), vec![100.0]);
+        assert_eq!(voiced_in(&t.f0, 0.1, 0.30001), vec![100.0, 200.0]);
+        // NaN times fail both comparisons.
+        assert_eq!(db_in(&t.int, 0.1, 0.3), vec![60.0]);
+        assert_eq!(db_in(&t.int, 0.0, 1.0), vec![60.0, 80.0]);
+    }
+
+    #[test]
+    fn digital_silence_is_left_out_of_the_mean_intensity() {
+        // A silent frame has no level. app/test/measurements_test.dart has the
+        // same values.
+        let mut db = vec![60.0; 10];
+        db[3] = intensity::DB_FLOOR;
+        let times: Vec<f64> = (0..10).map(|i| i as f64 / 10.0).collect();
+        let t = tracks(times, vec![0.0; 10], db);
+        let tier = interval_tier("v", 1.0, &[(0.0, 1.0, "v"), (0.25, 0.35, "s")]);
+        let (rows, _) = interval_rows(&tier, &silent(100, 100), &t, &config(), None);
+        assert!(rows[0].ends_with(",60.000,10,0,9"), "{}", rows[0]);
+        assert!(rows[1].ends_with(",,1,0,0"), "{}", rows[1]);
+    }
+
+    #[test]
+    fn edited_frames_are_counted_inside_the_window_only() {
+        let mut t = tracks(vec![0.0, 0.1, 0.2, 0.3], vec![100.0; 4], vec![60.0; 4]);
+        assert_eq!(edited_in(&t, 0.0, 1.0), 0);
+        t.f0_edited = Some(vec![true, false, true, true]);
+        assert_eq!(edited_in(&t, 0.0, 1.0), 3);
+        assert_eq!(edited_in(&t, 0.1, 0.3), 1);
+        assert_eq!(edited_in(&t, 0.3, 0.3), 0);
+    }
+
+    #[test]
+    fn unlabelled_intervals_are_skipped_unless_all() {
+        let t = tracks(vec![0.05], vec![100.0], vec![60.0]);
+        let tier = interval_tier("p", 1.0, &[(0.0, 0.5, ""), (0.5, 1.0, "a")]);
+        let wav = silent(100, 100);
+        let (rows, edited) = interval_rows(&tier, &wav, &t, &config(), None);
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].starts_with("p,a,0.500000,1.000000,0.500000,"));
+        assert_eq!(edited, vec![0]);
+        let all = MeasureConfig {
+            all: true,
+            ..config()
+        };
+        let (rows, _) = interval_rows(&tier, &wav, &t, &all, None);
+        assert_eq!(rows.len(), 2);
+        assert!(rows[0].starts_with("p,,0.000000,0.500000,0.500000,100.000,"));
+    }
+
+    #[test]
+    fn mid50_leaves_the_formant_midpoint_alone() {
+        let times: Vec<f64> = (0..10).map(|i| i as f64 / 10.0).collect();
+        let mut t = tracks(
+            times,
+            (0..10).map(|i| 100.0 + 10.0 * i as f64).collect(),
+            (0..10).map(|i| 50.0 + i as f64).collect(),
+        );
+        t.f0_edited = Some((0..10).map(|i| i == 1 || i == 5).collect());
+        t.fmn.frames.push(formant::FormantFrame {
+            time_s: 0.5,
+            formants_hz: vec![500.0, 1500.0, 2500.0],
+            bandwidths_hz: vec![80.0; 3],
+        });
+        let tier = interval_tier("v", 1.0, &[(0.0, 1.0, "v")]);
+        let wav = silent(100, 100);
+        let (rows, edited) = interval_rows(&tier, &wav, &t, &config(), None);
+        // All ten frames: F0 100..190, dB 50..59.
+        assert_eq!(
+            rows,
+            vec![
+                "v,v,0.000000,1.000000,1.000000,145.000,145.000,500.000,1500.000,2500.000,54.500,10,10,10"
+            ]
+        );
+        assert_eq!(edited, vec![2]);
+        let mid50 = MeasureConfig {
+            mid50: true,
+            ..config()
+        };
+        let (rows, edited) = interval_rows(&tier, &wav, &t, &mid50, None);
+        // [0.25, 0.75) holds the frames at 0.3..0.7 s.
+        assert_eq!(
+            rows,
+            vec![
+                "v,v,0.000000,1.000000,1.000000,150.000,150.000,500.000,1500.000,2500.000,55.000,5,5,5"
+            ]
+        );
+        assert_eq!(edited, vec![1]);
+    }
+
+    #[test]
+    fn contour_ignores_nearest_frames_outside_the_interval() {
+        let t = tracks(vec![0.0, 0.9], vec![200.0, 220.0], vec![60.0, 62.0]);
+        let cfg = MeasureConfig {
+            contour: true,
+            ..config()
+        };
+        let wav = silent(100, 100);
+        // The frames nearest to 0.44, 0.5 and 0.56 s lie outside [0.4, 0.6).
+        let inside = interval_tier("v", 1.0, &[(0.4, 0.6, "v")]);
+        let (rows, _) = interval_rows(&inside, &wav, &t, &cfg, None);
+        assert!(rows[0].ends_with(",0,0,0,,,,,,"), "{}", rows[0]);
+        // Over [0, 1) the 20% point is nearest 0.0 s, the 50% and 80% points
+        // nearest 0.9 s.
+        let whole = interval_tier("v", 1.0, &[(0.0, 1.0, "v")]);
+        let (rows, _) = interval_rows(&whole, &wav, &t, &cfg, None);
+        assert!(
+            rows[0].ends_with(",200.000,220.000,220.000,60.000,62.000,62.000"),
+            "{}",
+            rows[0]
+        );
+    }
+
+    #[test]
+    fn moments_use_the_middle_half_whatever_mid50_says() {
+        // At 8192 Hz the middle half of [0.125, 0.375] is samples 1536..2560:
+        // two equal tones on 8 Hz bins there, a 3 kHz tone elsewhere.
+        let sr = 8192u32;
+        let tone = |f: f64, n: usize| (2.0 * std::f64::consts::PI * f * n as f64 / sr as f64).sin();
+        let samples: Vec<f64> = (0..4096)
+            .map(|n| {
+                if (1536..2560).contains(&n) {
+                    0.4 * (tone(1000.0, n) + tone(2000.0, n))
+                } else {
+                    0.9 * tone(3000.0, n)
+                }
+            })
+            .collect();
+        let wav = wav::WavData {
+            sample_rate: sr,
+            channels: 1,
+            samples,
+        };
+        let t = tracks(vec![], vec![], vec![]);
+        let tier = interval_tier("s", 0.5, &[(0.125, 0.375, "s")]);
+        for mid50 in [false, true] {
+            let cfg = MeasureConfig {
+                moments: true,
+                mid50,
+                ..config()
+            };
+            let (rows, _) = interval_rows(&tier, &wav, &t, &cfg, None);
+            let f: Vec<f64> = rows[0]
+                .rsplit(',')
+                .take(4)
+                .map(|v| v.parse().unwrap())
+                .collect();
+            let (kurtosis, skewness, sd, cog) = (f[0], f[1], f[2], f[3]);
+            // Two equal lines: midpoint, half the distance, symmetric, 1 - 3.
+            assert!((cog - 1500.0).abs() < 1e-3, "mid50 {mid50}: {}", rows[0]);
+            assert!((sd - 500.0).abs() < 1e-3, "mid50 {mid50}: {}", rows[0]);
+            assert!(skewness.abs() < 1e-4, "mid50 {mid50}: {}", rows[0]);
+            assert!((kurtosis + 2.0).abs() < 1e-4, "mid50 {mid50}: {}", rows[0]);
+        }
+    }
+
+    #[test]
+    fn moments_of_an_empty_middle_half_are_blank() {
+        let t = tracks(vec![], vec![], vec![]);
+        let cfg = MeasureConfig {
+            moments: true,
+            ..config()
+        };
+        // 1 s of audio at 100 Hz: [1.0, 2.0] starts past the end, and a
+        // zero-length interval has an empty middle half.
+        let tier = interval_tier("v", 2.0, &[(0.5, 0.5, "zero"), (1.0, 2.0, "after")]);
+        let (rows, _) = interval_rows(&tier, &silent(100, 100), &t, &cfg, None);
+        assert_eq!(rows.len(), 2);
+        for r in &rows {
+            assert!(r.ends_with(",0,0,0,,,,"), "{r}");
+        }
+    }
+
+    #[test]
+    fn join_label_comes_from_the_interval_containing_the_midpoint() {
+        let t = tracks(vec![], vec![], vec![]);
+        let words = interval_tier("words", 0.8, &[(0.0, 0.5, "a,b"), (0.5, 0.8, "c")]);
+        let phones = interval_tier(
+            "phones",
+            1.0,
+            &[(0.0, 0.4, "x"), (0.4, 1.0, "y"), (0.85, 0.95, "z")],
+        );
+        let cfg = MeasureConfig {
+            join: Some("words".into()),
+            ..config()
+        };
+        let (rows, _) = interval_rows(&phones, &silent(100, 100), &t, &cfg, Some(&words));
+        let joined: Vec<&str> = rows
+            .iter()
+            .map(|r| r.rsplit_once(",0,0,0,").unwrap().1)
+            .collect();
+        // x's midpoint 0.2 s is in "a,b" (escaped); y's 0.7 s in "c"; z's
+        // 0.9 s is past the words tier.
+        assert_eq!(joined, vec!["\"a,b\"", "c", ""]);
+    }
+
+    #[test]
+    fn rel_tier_distances_are_blank_outside_and_in_gaps() {
+        let t = tracks(
+            vec![0.1, 0.3, 0.5, 0.7],
+            vec![200.0, 0.0, 210.0, 220.0],
+            vec![60.0, 61.0, 62.0, 63.0],
+        );
+        let phones = interval_tier("phones", 0.5, &[(0.0, 0.2, "p"), (0.3, 0.5, "a")]);
+        let points = textgrid::PointTier {
+            name: "pts".into(),
+            xmin: 0.0,
+            xmax: 1.0,
+            points: [(0.1, "t1"), (0.25, "gap"), (0.5, "end"), (0.7, "after")]
+                .iter()
+                .map(|&(time, mark)| textgrid::Point {
+                    time,
+                    mark: mark.into(),
+                })
+                .collect(),
+        };
+        let cfg = MeasureConfig {
+            rel_tier: Some("phones".into()),
+            ..config()
+        };
+        let (rows, edited) = point_rows(&points, 1.0, &t, &cfg, Some(&phones));
+        let tails: Vec<Vec<&str>> = rows
+            .iter()
+            .map(|r| r.split(',').skip(8).collect())
+            .collect();
+        assert_eq!(
+            tails,
+            vec![
+                vec!["p", "0.100000", "0.100000"],
+                vec!["", "", ""],
+                vec!["a", "0.200000", "0.000000"],
+                vec!["", "", ""],
+            ]
+        );
+        // The frame nearest 0.25 s is the unvoiced one at 0.3 s.
+        assert_eq!(rows[1], "pts,gap,0.250000,,61.000,,,,,,");
+        assert_eq!(edited, vec![0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn point_rows_flag_the_edited_frame_nearest_each_point() {
+        let mut t = tracks(
+            vec![0.1, 0.3, 0.5],
+            vec![200.0, 250.0, 200.0],
+            vec![60.0; 3],
+        );
+        t.f0_edited = Some(vec![false, true, false]);
+        let points = textgrid::PointTier {
+            name: "pts".into(),
+            xmin: 0.0,
+            xmax: 1.0,
+            points: [(0.12, "a"), (0.32, "b"), (0.9, "c")]
+                .iter()
+                .map(|&(time, mark)| textgrid::Point {
+                    time,
+                    mark: mark.into(),
+                })
+                .collect(),
+        };
+        let (rows, edited) = point_rows(&points, 1.0, &t, &config(), None);
+        assert_eq!(edited, vec![0, 1, 0]);
+        assert_eq!(rows[1], "pts,b,0.320000,250.000,60.000,,,");
+    }
+
+    #[test]
+    fn sibling_textgrid_strips_either_case_of_the_wav_extension() {
+        let dir = temp_dir("sibling");
+        let grid = dir.join("take.TextGrid");
+        std::fs::write(&grid, "").unwrap();
+        let base = dir.to_string_lossy().into_owned();
+        let want = Some(grid.to_string_lossy().into_owned());
+        assert_eq!(sibling_textgrid(&format!("{base}/take.wav")), want);
+        assert_eq!(sibling_textgrid(&format!("{base}/take.WAV")), want);
+        assert_eq!(sibling_textgrid(&format!("{base}/take.Wav")), want);
+        assert_eq!(sibling_textgrid(&format!("{base}/other.wav")), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn interval_tier_lookup_skips_point_tiers() {
+        let tg = textgrid::TextGrid {
+            xmin: 0.0,
+            xmax: 1.0,
+            tiers: vec![
+                textgrid::Tier::Point(textgrid::PointTier {
+                    name: "p".into(),
+                    xmin: 0.0,
+                    xmax: 1.0,
+                    points: vec![],
+                }),
+                textgrid::Tier::Interval(tier()),
+            ],
+        };
+        assert_eq!(
+            find_interval_tier(&tg, "words", "--join").unwrap().name,
+            "words"
+        );
+        assert_eq!(
+            find_interval_tier(&tg, "p", "--join").unwrap_err(),
+            "no interval tier named \"p\" (--join)"
+        );
+        assert_eq!(
+            find_interval_tier(&tg, "nope", "--rel-tier").unwrap_err(),
+            "no interval tier named \"nope\" (--rel-tier)"
+        );
+    }
+
+    #[test]
+    fn measure_file_chooses_tiers_and_reports_missing_ones() {
+        let dir = temp_dir("measure-file");
+        let wav_path = dir.join("take.wav").to_string_lossy().into_owned();
+        let grid_path = dir.join("take.TextGrid").to_string_lossy().into_owned();
+        wav::write_wav_16(&wav_path, &vec![0.0; 16000], 16000).unwrap();
+        let points = textgrid::Tier::Point(textgrid::PointTier {
+            name: "marks".into(),
+            xmin: 0.0,
+            xmax: 1.0,
+            points: vec![textgrid::Point {
+                time: 0.5,
+                mark: "m".into(),
+            }],
+        });
+        let only_points = textgrid::TextGrid {
+            xmin: 0.0,
+            xmax: 1.0,
+            tiers: vec![points.clone()],
+        };
+        textgrid::write_file(&grid_path, &only_points).unwrap();
+        let err = measure_file(&wav_path, &grid_path, &config())
+            .err()
+            .unwrap();
+        assert_eq!(err, format!("{grid_path} has no interval tier"));
+        let named = MeasureConfig {
+            tier: Some("marks".into()),
+            ..config()
+        };
+        let m = measure_file(&wav_path, &grid_path, &named).unwrap();
+        assert!(m.is_point);
+        assert_eq!(m.rows.len(), 1);
+        assert!(m.edited.is_none());
+        let missing = MeasureConfig {
+            tier: Some("words".into()),
+            ..config()
+        };
+        let err = measure_file(&wav_path, &grid_path, &missing).err().unwrap();
+        assert_eq!(err, format!("no tier named \"words\" in {grid_path}"));
+        let both = textgrid::TextGrid {
+            xmin: 0.0,
+            xmax: 1.0,
+            tiers: vec![points, textgrid::Tier::Interval(tier())],
+        };
+        textgrid::write_file(&grid_path, &both).unwrap();
+        let m = measure_file(&wav_path, &grid_path, &config()).unwrap();
+        assert!(!m.is_point);
+        assert_eq!(m.rows.len(), 2);
+        assert!(m.rows[0].starts_with("words,casa,"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

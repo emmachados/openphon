@@ -1,12 +1,11 @@
-//! openphon-cli: the app's validated DSP core behind a scriptable interface.
-//!
-//! Subcommands mirror the analyses of the app (identical defaults, same
-//! code), writing CSV to stdout or `--out FILE` so shell loops and R/Python
-//! pipelines can consume them without Praat.
+//! Command line for openphon's analyses, with the code and the defaults of the
+//! app. Each subcommand writes CSV to stdout or to `--out FILE`.
 
 mod measure;
 
-use openphon_core::{formant, intensity, pitch, spectrogram, textgrid, voice_quality, wav};
+use openphon_core::{
+    formant, intensity, pitch, pitch_edits, spectrogram, textgrid, voice_quality, wav,
+};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::process::ExitCode;
@@ -22,15 +21,20 @@ Commands:
   voice <file.wav>                     voice report (sustained vowels):
       [--step S] [--floor HZ]          mean HNR (dB), jitter/shimmer (local),
       [--ceiling HZ]                   period count, F0 median/mean/SD.
-      [--ignore-pitch-edits]           Praat-validated. Pitch edits apply
-                                       to pulses and F0 as in measure, and
+      [--ignore-pitch-edits]           Pitch edits apply to pulses
+                                       and F0 as in measure, and
                                        add an f0_edited_frames row.
   formants <file.wav>                  CSV time_s,f1_hz..fN_hz (0 = missing)
       [--step S] [--max N] [--ceiling HZ] [--window S]
-      [--pre-emphasis HZ] [--raw]      --raw: report every pole in band
-      [--praat-grid]                   (bandwidth filter off, Praat burg-like)
-                                       --praat-grid: frames on Praat's
-                                       centred grid, exact time step
+      [--pre-emphasis HZ]              --bandwidth-filter: discard formants
+      [--bandwidth-filter] [--raw]     with a bandwidth over 400 Hz; those
+                                       above move down a number (F3 -> F2)
+                                       --raw: report every pole in band
+                                       (the default, Praat burg-like)
+      [--praat-grid]                   --praat-grid: frames where Praat's
+                                       To Formant (burg) places them;
+                                       --step 0 is then a quarter of the
+                                       window
   spectrogram <file.wav>               CSV matrix: time_s, then one column
       [--window S] [--step S]          per frequency bin (header in Hz)
       [--max-freq HZ] [--pre-emphasis HZ]
@@ -42,14 +46,22 @@ Commands:
       [--all]                          interval tier). Labelled intervals
       [--step S] [--floor HZ]          only unless --all. Columns: label,
       [--ceiling HZ]                   times, duration, mean/median F0,
-      [--mid50]                        F1..F3 at midpoint, mean intensity.
+      [--formant-ceiling HZ]           F1..F3 at midpoint, mean intensity.
+      [--max-formants N]
+      [--min-pitch HZ] [--mid50]
       [--contour] [--moments]          Naming a point tier with --tier lists
       [--join TIER]                    its points instead: time, F0,
       [--rel-tier TIER]                intensity, F1..F3 at each point.
-      [--ignore-pitch-edits]           A sibling <stem>.pitchedits.csv
+      [--ignore-pitch-edits]           --bandwidth-filter: as in formants.
+      [--bandwidth-filter]             A sibling <stem>.pitchedits.csv
                                        from the app corrects F0 first and
                                        adds a final edited-frames column;
                                        --ignore-pitch-edits skips it.
+                                       --step: time step of the F0,
+                                       intensity and formant tracks.
+                                       --formant-ceiling, --max-formants:
+                                       as --ceiling and --max in formants.
+                                       --min-pitch: as in intensity.
                                        --mid50: aggregate F0/intensity over
                                        the middle 50% of each interval.
                                        --contour: add F0/intensity at
@@ -64,17 +76,21 @@ Commands:
                                        distances to its boundaries.
                                        Directory input: measure every WAV
                                        with a sibling TextGrid (adds a
-                                       leading `file` column)
+                                       leading `file` column); exit status
+                                       2 when some files were skipped
 
 Common options:
   --out FILE                           write output to FILE instead of stdout
 
-Defaults match the app and the Praat-validated core parameters.";
+The defaults are those of the app.";
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match run(&args) {
-        Ok(()) => ExitCode::SUCCESS,
+    let args: Result<Vec<String>, _> = std::env::args_os().skip(1).map(|a| a.into_string()).collect();
+    match args
+        .map_err(|a| format!("not UTF-8: {}", a.to_string_lossy()))
+        .and_then(|args| run(&args))
+    {
+        Ok(code) => code,
         Err(e) => {
             eprintln!("error: {e}");
             eprintln!("\n{USAGE}");
@@ -83,8 +99,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// Tiny flag parser: `--key value` pairs, listed boolean flags, one
-/// positional.
+/// Flag parser: `--key value` pairs, listed boolean flags, one positional.
 pub(crate) struct Opts {
     pub(crate) file: String,
     pub(crate) flags: HashMap<String, String>,
@@ -117,13 +132,31 @@ pub(crate) fn parse_opts(args: &[String], allowed: &[&str], bool_flags: &[&str])
     }
     match positional.len() {
         0 => Err("missing input file".into()),
-        1 => Ok(Opts {
-            file: positional.remove(0),
-            flags,
-            bools,
-        }),
+        1 => {
+            let opts = Opts {
+                file: positional.remove(0),
+                flags,
+                bools,
+            };
+            opts.protect(&opts.file)?;
+            Ok(opts)
+        }
         _ => Err(format!("unexpected argument '{}'", positional[1])),
     }
+}
+
+/// Whether two paths name one existing file.
+fn same_file(a: &str, b: &str) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(a), Ok(b)) = (std::fs::metadata(a), std::fs::metadata(b)) {
+            return a.dev() == b.dev() && a.ino() == b.ino();
+        }
+        false
+    }
+    #[cfg(not(unix))]
+    matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 impl Opts {
@@ -145,14 +178,93 @@ impl Opts {
         }
     }
 
+    fn f64_where(
+        &self,
+        key: &str,
+        default: f64,
+        ok: impl Fn(f64) -> bool,
+        rule: &str,
+    ) -> Result<f64, String> {
+        let v = self.f64(key, default)?;
+        if v.is_finite() && ok(v) {
+            Ok(v)
+        } else {
+            Err(format!("--{key} must be {rule}"))
+        }
+    }
+
+    /// A value inside the range the app's analysis settings accept.
+    pub(crate) fn f64_in(&self, key: &str, default: f64, low: f64, high: f64) -> Result<f64, String> {
+        self.f64_where(key, default, |v| (low..=high).contains(&v), &format!("between {low} and {high}"))
+    }
+
+    /// Number of formants, in the app's range.
+    pub(crate) fn formant_count(&self, key: &str) -> Result<usize, String> {
+        match self.usize(key, formant::FormantParams::default().max_formants)? {
+            n @ 3..=6 => Ok(n),
+            _ => Err(format!("--{key} must be between 3 and 6")),
+        }
+    }
+
+    /// Formant ceiling, in the app's range.
+    pub(crate) fn formant_ceiling(&self, key: &str) -> Result<f64, String> {
+        self.f64_in(key, formant::FormantParams::default().ceiling_hz, 3000.0, 11000.0)
+    }
+
+    /// Lowest F0 the intensity window smooths over, in the app's range.
+    pub(crate) fn min_pitch(&self) -> Result<f64, String> {
+        self.f64_in("min-pitch", intensity::IntensityParams::default().min_pitch_hz, 30.0, 600.0)
+    }
+
+    /// An error if an output option names `input`.
+    pub(crate) fn protect(&self, input: &str) -> Result<(), String> {
+        for key in ["out", "write"] {
+            if let Some(path) = self.flags.get(key).filter(|p| same_file(p, input)) {
+                return Err(format!("--{key} {path} is an input file; choose another name"));
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn emit(&self, content: &str) -> Result<(), String> {
         match self.flags.get("out") {
-            None => {
-                print!("{content}");
-                Ok(())
-            }
+            None => write_stdout(content),
             Some(path) => std::fs::write(path, content).map_err(|e| format!("writing {path}: {e}")),
         }
+    }
+}
+
+/// Pitch options, in the app's ranges, with the ceiling above the floor.
+pub(crate) fn pitch_params(opts: &Opts) -> Result<pitch::F0Params, String> {
+    let d = pitch::F0Params::default();
+    let params = pitch::F0Params {
+        time_step_s: opts.f64_in("step", d.time_step_s, 0.001, 0.1)?,
+        f0_min_hz: opts.f64_in("floor", d.f0_min_hz, 30.0, 800.0)?,
+        f0_max_hz: opts.f64_in("ceiling", d.f0_max_hz, 60.0, 2000.0)?,
+        ..d
+    };
+    if params.f0_max_hz <= params.f0_min_hz {
+        return Err("--ceiling must be greater than --floor".into());
+    }
+    Ok(params)
+}
+
+/// The bandwidth limit `--bandwidth-filter` asks for; without it, none.
+pub(crate) fn bandwidth_limit(opts: &Opts) -> f64 {
+    if opts.has("bandwidth-filter") {
+        formant::MAX_BANDWIDTH_HZ
+    } else {
+        formant::FormantParams::default().max_bandwidth_hz
+    }
+}
+
+/// A reader that stops early, as `head` does, ends the output normally.
+fn write_stdout(content: &str) -> Result<(), String> {
+    use std::io::Write as _;
+    let mut out = std::io::stdout().lock();
+    match out.write_all(content.as_bytes()).and_then(|()| out.flush()) {
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        r => r.map_err(|e| format!("writing output: {e}")),
     }
 }
 
@@ -161,7 +273,7 @@ pub(crate) fn load_wav(path: &str) -> Result<wav::WavData, String> {
     wav::WavData::from_file(path).map_err(|e| e.to_string())
 }
 
-fn run(args: &[String]) -> Result<(), String> {
+fn run(args: &[String]) -> Result<ExitCode, String> {
     let (cmd, rest) = args.split_first().ok_or("no command given")?;
     match cmd.as_str() {
         "info" => info(rest),
@@ -171,13 +283,11 @@ fn run(args: &[String]) -> Result<(), String> {
         "formants" => formants_cmd(rest),
         "spectrogram" => spectrogram_cmd(rest),
         "textgrid" => textgrid_cmd(rest),
-        "measure" => measure::measure_cmd(rest),
-        "--help" | "-h" | "help" => {
-            println!("{USAGE}");
-            Ok(())
-        }
+        "measure" => return measure::measure_cmd(rest),
+        "--help" | "-h" | "help" => write_stdout(&format!("{USAGE}\n")),
         other => Err(format!("unknown command '{other}'")),
-    }
+    }?;
+    Ok(ExitCode::SUCCESS)
 }
 
 fn info(args: &[String]) -> Result<(), String> {
@@ -223,13 +333,7 @@ fn info(args: &[String]) -> Result<(), String> {
 
 fn pitch_cmd(args: &[String]) -> Result<(), String> {
     let opts = parse_opts(args, &["out", "step", "floor", "ceiling"], &[])?;
-    let d = pitch::F0Params::default();
-    let params = pitch::F0Params {
-        time_step_s: opts.f64("step", d.time_step_s)?,
-        f0_min_hz: opts.f64("floor", d.f0_min_hz)?,
-        f0_max_hz: opts.f64("ceiling", d.f0_max_hz)?,
-        ..d
-    };
+    let params = pitch_params(&opts)?;
     let w = load_wav(&opts.file)?;
     let t = pitch::track_f0(&w.samples, w.sample_rate, &params);
     let mut csv = String::from("time_s,f0_hz\n");
@@ -245,13 +349,8 @@ fn voice_cmd(args: &[String]) -> Result<(), String> {
         &["out", "step", "floor", "ceiling"],
         &["ignore-pitch-edits"],
     )?;
-    let d = pitch::F0Params::default();
-    let params = pitch::F0Params {
-        time_step_s: opts.f64("step", d.time_step_s)?,
-        f0_min_hz: opts.f64("floor", d.f0_min_hz)?,
-        f0_max_hz: opts.f64("ceiling", d.f0_max_hz)?,
-        ..d
-    };
+    let params = pitch_params(&opts)?;
+    opts.protect(&pitch_edits::sidecar_path(&opts.file))?;
     let w = load_wav(&opts.file)?;
     let mut f0 = pitch::track_f0(&w.samples, w.sample_rate, &params);
     let edited = measure::apply_sidecar_edits(
@@ -281,8 +380,8 @@ fn intensity_cmd(args: &[String]) -> Result<(), String> {
     let opts = parse_opts(args, &["out", "step", "min-pitch"], &[])?;
     let d = intensity::IntensityParams::default();
     let params = intensity::IntensityParams {
-        min_pitch_hz: opts.f64("min-pitch", d.min_pitch_hz)?,
-        time_step_s: opts.f64("step", d.time_step_s)?,
+        min_pitch_hz: opts.min_pitch()?,
+        time_step_s: opts.f64_in("step", d.time_step_s, 0.001, 0.1)?,
     };
     let w = load_wav(&opts.file)?;
     let t = intensity::compute(&w.samples, w.sample_rate, &params);
@@ -297,21 +396,30 @@ fn formants_cmd(args: &[String]) -> Result<(), String> {
     let opts = parse_opts(
         args,
         &["out", "step", "max", "ceiling", "window", "pre-emphasis"],
-        &["raw", "praat-grid"],
+        &["raw", "bandwidth-filter", "praat-grid"],
     )?;
+    if opts.has("raw") && opts.has("bandwidth-filter") {
+        return Err("--raw cannot be combined with --bandwidth-filter".into());
+    }
     let d = formant::FormantParams::default();
+    let praat_grid = opts.has("praat-grid");
     let params = formant::FormantParams {
-        time_step_s: opts.f64("step", d.time_step_s)?,
-        max_formants: opts.usize("max", d.max_formants)?,
-        ceiling_hz: opts.f64("ceiling", d.ceiling_hz)?,
-        window_s: opts.f64("window", d.window_s)?,
-        pre_emphasis_hz: opts.f64("pre-emphasis", d.pre_emphasis_hz)?,
-        praat_grid: opts.has("praat-grid"),
-        max_bandwidth_hz: if opts.has("raw") {
-            f64::INFINITY
+        time_step_s: if praat_grid && opts.f64("step", d.time_step_s)? == 0.0 {
+            0.0
         } else {
-            d.max_bandwidth_hz
+            opts.f64_in("step", d.time_step_s, 0.001, 0.1)?
         },
+        max_formants: opts.formant_count("max")?,
+        ceiling_hz: opts.formant_ceiling("ceiling")?,
+        window_s: opts.f64_where(
+            "window",
+            d.window_s,
+            |v| v > 0.0 && v <= 1.0,
+            "greater than 0 and at most 1",
+        )?,
+        pre_emphasis_hz: opts.f64_where("pre-emphasis", d.pre_emphasis_hz, |v| v >= 0.0, "at least 0")?,
+        max_bandwidth_hz: bandwidth_limit(&opts),
+        praat_grid,
     };
     let w = load_wav(&opts.file)?;
     let t = formant::track_formants(&w.samples, w.sample_rate, &params);
@@ -339,10 +447,10 @@ fn spectrogram_cmd(args: &[String]) -> Result<(), String> {
     )?;
     let d = spectrogram::SpectrogramParams::default();
     let params = spectrogram::SpectrogramParams {
-        window_s: opts.f64("window", d.window_s)?,
-        time_step_s: opts.f64("step", d.time_step_s)?,
-        max_freq_hz: opts.f64("max-freq", d.max_freq_hz)?,
-        pre_emphasis_hz: opts.f64("pre-emphasis", d.pre_emphasis_hz)?,
+        window_s: opts.f64_in("window", d.window_s, 0.001, 0.1)?,
+        time_step_s: opts.f64_in("step", d.time_step_s, 0.0005, 0.05)?,
+        max_freq_hz: opts.f64_in("max-freq", d.max_freq_hz, 500.0, 22050.0)?,
+        pre_emphasis_hz: opts.f64_in("pre-emphasis", d.pre_emphasis_hz, 0.0, 1000.0)?,
         window: d.window,
     };
     let w = load_wav(&opts.file)?;
